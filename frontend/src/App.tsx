@@ -7,6 +7,7 @@ import { StationPanel } from "./components/StationPanel";
 import { ElementsPanel } from "./components/ElementsPanel";
 import { TagsPanel } from "./components/TagsPanel";
 import { TagProposalButton } from "./components/TagProposalButton";
+import { TinProposalButton } from "./components/TinProposalButton";
 import { TinsPanel } from "./components/TinsPanel";
 import { RegisterImport } from "./components/RegisterImport";
 import { TowersPanel } from "./components/TowersPanel";
@@ -259,7 +260,7 @@ function MainContent() {
                 onUpdate={async (id, p) => { await api.updateTag(selected.id, id, p); await reloadTags(); }}
                 onDelete={async (id) => { await api.deleteTag(selected.id, id); await reloadTags(); }} />
               <TinsPanel tins={tins} tracks={tracks} readOnly={readOnly} lockReason={lockReason}
-                headerExtra={<RegisterImport stationId={selected.id} kind="tins" onDone={reloadTins} />}
+                headerExtra={<><TinProposalButton stationId={selected.id} onDone={reloadTins} /><RegisterImport stationId={selected.id} kind="tins" onDone={reloadTins} /></>}
                 onAdd={async (p) => { await api.addTin(selected.id, p); await reloadTins(); }}
                 onUpdate={async (id, p) => { await api.updateTin(selected.id, id, p); await reloadTins(); }}
                 onDelete={async (id) => { await api.deleteTin(selected.id, id); await reloadTins(); }} />

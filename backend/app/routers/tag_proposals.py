@@ -81,3 +81,69 @@ def propose(station_id: int, apply: bool = Query(False, description="false = sho
         out.warnings.append(f"{out.skipped_unnumbered} tags had no number to give (no allotment chart, or no free number) "
                             f"and were not added.")
     return out
+
+
+class ProposedTinOut(BaseModel):
+    tin_no: int | None = None
+    section_type: str
+    color: str
+    start_m: float
+    end_m: float
+    track_id: int
+    track_name: str = ""
+    why: str = ""
+
+
+class TinProposalOut(BaseModel):
+    applied: bool = False
+    tins: list[ProposedTinOut] = []
+    created: int = 0
+    skipped_unnumbered: int = 0
+    warnings: list[str] = []
+
+
+@router.post("/{station_id}/tins/propose", response_model=TinProposalOut)
+def propose_tin_rows(station_id: int, apply: bool = Query(False, description="false = show the proposal only; true = add the TINs"),
+                     db: Session = Depends(get_db), user: models.UserORM = Depends(get_current_user)):
+    """The block and station TINs the layout needs, from the Elements (on their lines), the borders and the allotment chart."""
+    from ..allotment import service as allot
+    from ..tin_proposal import propose_tins
+    st = _get_station_or_404(station_id, db)
+    if apply:
+        _require_editable(st)
+        _require_register_editor(user, st)
+    d = st.to_domain()
+    els = [e.to_domain() for e in db.query(models.ElementORM).filter_by(station_id=station_id).all()]
+    tins = [t.to_domain() for t in db.query(models.TINORM).filter_by(station_id=station_id).all()]
+    if not any(e.track_id is not None for e in els):
+        raise HTTPException(422, "No element is placed on a line yet. Assign each element its line in Registers > Elements "
+                                 "first: the TINs are cut at the signals on each line.")
+    own, adj = None, {}
+    try:
+        al = allot.station_allotment(db, st)
+        if al is not None and al.own is not None:
+            own = sorted(al.own.tins)
+            adj = {n: sorted(e.tins) for n, e in al.adjacent}
+    except Exception:
+        own, adj = None, {}
+    prop = propose_tins(d, els, tins, own, adj)
+    names = {t.id: t.name for t in d.tracks}
+    out = TinProposalOut(applied=apply, warnings=list(prop.warnings))
+    for p in prop.tins:
+        out.tins.append(ProposedTinOut(tin_no=p.tin_no, section_type=p.section_type, color=p.color, start_m=p.start_m,
+                                       end_m=p.end_m, track_id=p.track_id, track_name=names.get(p.track_id, ""), why=p.why))
+    if not apply:
+        return out
+    for p in prop.tins:
+        if p.tin_no is None:
+            out.skipped_unnumbered += 1
+            continue
+        db.add(models.TINORM(station_id=station_id, tin_no=p.tin_no, section_type=p.section_type, color=p.color,
+                             start_m=float(p.start_m), end_m=float(p.end_m), track_id=p.track_id,
+                             remarks=f"Proposed by the TIN rules ({p.why}). A TIN shared through a turnout, or split at one for "
+                                     f"the permitted routes, is set by the designer from the ToC."))
+        out.created += 1
+    db.commit()
+    if out.skipped_unnumbered:
+        out.warnings.append(f"{out.skipped_unnumbered} TINs had no number to give and were not added.")
+    return out

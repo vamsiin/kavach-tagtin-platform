@@ -747,6 +747,16 @@ Once the Elements are on their lines (assign the Line in Registers > Elements; t
 
 Numbers come from the station's allotment chart (the lowest free number of the right parity, ascending in the direction of running): DN lines odd, UP lines even, a common loop odd (ECR numbers the other way round). Never proposed, because the Elements do not say enough: exit (X), dead stop (D), adjacent line (L), adjustment (A) and border tags, and duplicate pairs. Tags that exist are not proposed again. On the Aler register (elements and lines) the proposal reproduces 42 of the 54 S / N / T / G tags in place (the rest are mostly extra sectional N tags), the numbers run 775, 777, 779 ... as the register's, and the proposed set passes every tag check (parity, spacing, approach distance, gate distance, allotment chart).
 
+### TIN proposal (Dec 2026)
+
+With the Elements on their lines, the borders recorded and the allotment chart loaded, **Registers > TINs > Propose TINs** shows the TINs the layout needs and, once confirmed, adds them marked "Proposed". API: `POST /stations/{id}/tins/propose` (`?apply=true` adds them).
+
+- **Block TINs:** one per line of each neighbouring block section, from the neighbour's border to the station's inner limit: to the **BSLB** (or the Home signal) on the line trains arrive by, to the **Advanced Starter** on the line they depart by. The numbers are the neighbour's allotment (Aler-PBP-IB 217-220, Aler-WP-IB 221-224); the departing line takes the lower number.
+- **Station TINs:** each line between those limits, **cut at every stop signal, shunt signal, stop board and BSLB** on it; a loop is cut at its signals; what lies beyond a siding's first signal (outside KAVACH) has no TIN. Numbers come from the station's own allotment, ascending along the direction of running. Neighbouring TINs (consecutive on a line, either side of points, the two lines of one block section) get different colours.
+- **Left to the designer:** a TIN **shared between two lines through a turnout** and a TIN **split at a turnout for the permitted routes** (the interlocking decides them; set them with a points' "TIN on A half / B half" from the ToC). Lines that already have TINs are not touched.
+
+On the Aler register the proposal gives the same block TIN numbers and extents (222, 217, 221; 218 to the Home signal S29 as the team asked), the same four DN MAIN station TINs 169-172 with the same boundaries, and the same cuts on the COMMON LOOP and UP LOOP. Run over the real tags it passes the TIN checks (demarcation tag at each boundary, colours, block TIN extent).
+
 ### Team decisions of 23 Nov 2026 (rules and data)
 
 - **G tag distance from the LC gate: 550-850 m** (latest TAN RDSO guideline; it depends on train speed and auto-whistling, so 605, 610, 654 m ... are normal). The earlier "minimum 600 m, no maximum" is no longer the default; it can still be set per workspace (Checklist > H2.9).

@@ -449,6 +449,15 @@ export interface TagProposal {
   warnings: string[];
 }
 
+export interface TinProposal {
+  applied: boolean;
+  tins: { tin_no: number | null; section_type: string; color: string; start_m: number; end_m: number;
+          track_id: number; track_name: string; why: string }[];
+  created: number;
+  skipped_unnumbered: number;
+  warnings: string[];
+}
+
 export interface SurveyImport {
   read: boolean;
   reason?: string | null;
