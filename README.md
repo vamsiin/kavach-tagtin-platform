@@ -769,6 +769,12 @@ Upload the **RFID layout / chart** in the Inputs tab as an "RFID Tag Allocation 
 
 The document must carry the numbers **as text**: a PDF exported from the CAD drawing (the layout PDF in the requirements folder has 58 readable tags) or a DXF. A scanned picture has no text, and the screen says so; the attached scan of V2.0.3 is one.
 
+### Borders from the RF field survey (Dec 2026)
+
+Upload the **RF field survey** ("RSSI survey and tower location plan", the V Link report, as a PDF with text) in the Inputs tab as a *Tower RSSI Survey Report*, or press **Read borders** on its row. The report lists, section by section, the RSSI at each OHE mast or signal; a row marked **BORDER POINT** is where two stations' KAVACH areas meet. The tool takes the station's own sections (`GT ALER-KHAZIPET`, `GT ALER-SECUNDRABAD`; an IB section that only mentions the station measures another border) and places each row by its mast, "264/5" = km 264, mast 5 of 40 = 264 125 m.
+
+For each border point it finds the border signal (the one the row names, or the one within 80 m: S1D, S7D), which gives the **line** it is on, the **chainage** (the border is snapped to the signal: S1D 259 740, S7D 265 279 on Aler) and the **border tag ref**, marks that signal's foot tag as the **border tag**, and writes the **communication** on it: a train running up to the border from outside enters this station's KAVACH (**COMM. ENTRY**), one running out leaves it (**COMM. EXIT**). On the DN line that is ENTRY at the lower-km border and EXIT at the higher-km one, the other way round on the UP line (ECR numbers the DN line the other way). The layout already draws "COMM. ENTRY / EXIT FOR ..." at each border from this. Borders the survey does not mark keep their provisional place from the SIP import; towers and RSSI readings are not loaded from it.
+
 ### Team decisions of 23 Nov 2026 (rules and data)
 
 - **G tag distance from the LC gate: 550-850 m** (latest TAN RDSO guideline; it depends on train speed and auto-whistling, so 605, 610, 654 m ... are normal). The earlier "minimum 600 m, no maximum" is no longer the default; it can still be set per workspace (Checklist > H2.9).

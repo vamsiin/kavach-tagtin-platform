@@ -452,6 +452,16 @@ export interface DirectionImport {
   proposal_warnings?: string[];
 }
 
+export interface RfSurveyImport {
+  read: boolean;
+  reason?: string | null;
+  borders_found: number;
+  borders_updated: string[];
+  border_tags: string[];
+  communication: string[];
+  warnings: string[];
+}
+
 export interface SurveyImport {
   read: boolean;
   reason?: string | null;
@@ -469,6 +479,7 @@ export interface InputDocument {
   sip_import?: SipImport | null;
   survey_import?: SurveyImport | null;
   direction_import?: DirectionImport | null;
+  rf_survey_import?: RfSurveyImport | null;
   id: number;
   station_id: number;
   doc_type: string;

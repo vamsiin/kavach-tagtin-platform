@@ -153,6 +153,9 @@ async def upload_document(
     elif doc_type == docsvc.SITE_SURVEY:
         from ..survey_import import import_from_document as import_survey
         out.survey_import = schemas.SurveyImportOut(**import_survey(db, station, doc))
+    elif doc_type == docsvc.RSSI_REPORT:
+        from ..rf_survey_import import import_from_document as import_rf
+        out.rf_survey_import = schemas.RfSurveyImportOut(**import_rf(db, station, doc))
     elif doc_type == docsvc.RFID_ALLOCATION_CHART:
         from ..direction_import import import_from_document as import_directions
         out.direction_import = schemas.DirectionImportOut(**import_directions(db, station, doc))
@@ -199,6 +202,20 @@ def import_directions_doc(station_id: int, doc_id: int, db: Session = Depends(ge
         raise HTTPException(422, "Only the RFID Tag Allocation Chart / layout can be read for directions")
     from ..direction_import import import_from_document as import_directions
     return schemas.DirectionImportOut(**import_directions(db, station, doc))
+
+
+@router.post("/{station_id}/documents/{doc_id}/import-borders", response_model=schemas.RfSurveyImportOut)
+def import_borders_doc(station_id: int, doc_id: int, db: Session = Depends(get_db),
+                       user: models.UserORM = Depends(get_current_user)):
+    """Read a stored RF field survey again: the borders, the border tags and the communication entry / exit."""
+    station = _station_or_404(station_id, db)
+    _require_uploader(user, station)
+    _require_draft(station)
+    doc = _doc_or_404(station_id, doc_id, db)
+    if doc.doc_type != docsvc.RSSI_REPORT:
+        raise HTTPException(422, "Only the Tower RSSI Survey Report (the RF field survey) can be read for borders")
+    from ..rf_survey_import import import_from_document as import_rf
+    return schemas.RfSurveyImportOut(**import_rf(db, station, doc))
 
 
 @router.get("/{station_id}/documents", response_model=list[schemas.InputDocumentOut])

@@ -8,7 +8,7 @@ import type {
   ReportType, GeneratedReport, Revision,
   Checklist, ChecklistRule, ChecklistChange, ManualChecklist,
   Dashboard, StationChange, Baseline, BaselineDiff,
-  DocType, InputDocument, SipImport, SurveyImport, DirectionImport, DxfImportResult, DxfCalibration, DxfCommitPayload, Traceability,
+  DocType, InputDocument, SipImport, SurveyImport, DirectionImport, RfSurveyImport, DxfImportResult, DxfCalibration, DxfCommitPayload, Traceability,
 } from "./types";
 
 // Defaults to the SAME host the browser used to load this page, on port 8000 --
@@ -259,6 +259,8 @@ export const api = {
   },
   importSip: (stationId: number, docId: number) =>
     request<SipImport>(`/stations/${stationId}/documents/${docId}/import-sip`, { method: "POST" }),
+  importBorders: (stationId: number, docId: number) =>
+    request<RfSurveyImport>(`/stations/${stationId}/documents/${docId}/import-borders`, { method: "POST" }),
   importDirections: (stationId: number, docId: number) =>
     request<DirectionImport>(`/stations/${stationId}/documents/${docId}/import-directions`, { method: "POST" }),
   importSurvey: (stationId: number, docId: number) =>

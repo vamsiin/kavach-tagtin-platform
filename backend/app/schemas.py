@@ -578,7 +578,19 @@ class DirectionImportOut(BaseModel):
     proposal_warnings: list[str] = []
 
 
+class RfSurveyImportOut(BaseModel):
+    """What reading the RF field survey (RSSI survey and tower plan) set on the borders."""
+    read: bool = False
+    reason: str | None = None
+    borders_found: int = 0
+    borders_updated: list[str] = []
+    border_tags: list[str] = []
+    communication: list[str] = []
+    warnings: list[str] = []
+
+
 class InputDocumentOut(BaseModel):
+    rf_survey_import: RfSurveyImportOut | None = None
     direction_import: DirectionImportOut | None = None
     sip_import: SipImportOut | None = None
     survey_import: SurveyImportOut | None = None

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { DocType, InputDocument, Element, SipImport, SurveyImport, DirectionImport } from "../types";
+import type { DocType, InputDocument, Element, SipImport, SurveyImport, DirectionImport, RfSurveyImport } from "../types";
 import { api } from "../api";
 import { useCan } from "../auth/AuthContext";
 import { DxfReviewPanel } from "./DxfReviewPanel";
@@ -35,6 +35,7 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
   const [sipResult, setSipResult] = useState<SipImport | null>(null);
   const [surveyResult, setSurveyResult] = useState<SurveyImport | null>(null);
   const [dirResult, setDirResult] = useState<DirectionImport | null>(null);
+  const [rfResult, setRfResult] = useState<RfSurveyImport | null>(null);
   const [dxfDocId, setDxfDocId] = useState<number | null>(null);
   const [dxfFile, setDxfFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -75,6 +76,7 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
       await showSipResult(doc.sip_import ?? null);
       await showSurveyResult(doc.survey_import ?? null);
       await showDirResult(doc.direction_import ?? null);
+      await showRfResult(doc.rf_survey_import ?? null);
       await reload();
     } catch (err) {
       setError(String(err));
@@ -101,6 +103,21 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
   async function showDirResult(r: DirectionImport | null) {
     setDirResult(r);
     if (r && (r.elements_updated.length || (r.tags_created ?? 0) || (r.tins_created ?? 0))) await onRegistersChanged();
+  }
+
+  /** The RF field survey (RSSI survey and tower plan): its BORDER POINT rows give the borders and the border tags. */
+  async function showRfResult(r: RfSurveyImport | null) {
+    setRfResult(r);
+    if (r && (r.borders_updated.length || r.border_tags.length)) await onRegistersChanged();
+  }
+
+  async function handleReadBorders(d: InputDocument) {
+    setError(null);
+    try {
+      await showRfResult(await api.importBorders(stationId, d.id));
+    } catch (err) {
+      setError(String(err));
+    }
   }
 
   async function handleReadDirections(d: InputDocument) {
@@ -216,6 +233,21 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
           </div>
         )}
 
+        {rfResult && (
+          <div className={rfResult.read && !rfResult.reason ? "status-banner ok" : "status-banner fail"}>
+            {rfResult.reason ? <>Borders were not read from the survey: {rfResult.reason}</> : (
+              <>
+                <strong>RF survey read</strong>: {rfResult.borders_found} border point(s) for this station.{" "}
+                {rfResult.borders_updated.length === 0 ? "No border line was changed." : `Borders set: ${rfResult.borders_updated.join("; ")}.`}
+                {rfResult.border_tags.length > 0 && <div>Border tags marked: {rfResult.border_tags.join(", ")}</div>}
+                {rfResult.communication.map((c, i) => <div key={"c" + i} className="muted small">{c}</div>)}
+                {rfResult.warnings.map((w, i) => <div key={"w" + i} className="muted small">⚠ {w}</div>)}
+                <div className="muted small">Borders the survey does not mark keep their provisional place: confirm them from the RFID layout.</div>
+              </>
+            )}
+            <button className="link-btn" onClick={() => setRfResult(null)}>Dismiss</button>
+          </div>
+        )}
         {dirResult && (
           <div className={dirResult.read && !dirResult.reason ? "status-banner ok" : "status-banner fail"}>
             {dirResult.reason ? <>Directions were not read: {dirResult.reason}</> : (
@@ -287,6 +319,10 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
                 <td>{d.uploaded_by}<div className="muted small">{d.uploaded_at.slice(0, 16).replace("T", " ")}</div></td>
                 <td><code title={d.sha256}>{d.sha256.slice(0, 10)}…</code></td>
                 <td className="row-actions">
+                  {d.doc_type === "RSSI_REPORT" && canUpload && (
+                    <button className="link-btn" onClick={() => handleReadBorders(d)}
+                      title="Read the BORDER POINT rows of the RF field survey: the borders, the border tags and the communication entry / exit">Read borders</button>
+                  )}
                   {d.doc_type === "RFID_ALLOCATION_CHART" && canUpload && (
                     <button className="link-btn" onClick={() => handleReadDirections(d)}
                       title="Read the tag numbers and chainages in this RFID layout: odd = DN, even = UP gives each signal's direction">Read directions</button>
