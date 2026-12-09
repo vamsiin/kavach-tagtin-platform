@@ -439,25 +439,6 @@ export interface SipImport {
   warnings: string[];
 }
 
-export interface TagProposal {
-  applied: boolean;
-  tags: { ref: string; number: number | null; tag_type: string; direction: string; location_m: number;
-          track_id: number | null; track_name: string; linked_element_ref: string; why: string }[];
-  created: number;
-  skipped_unnumbered: number;
-  already_there: number;
-  warnings: string[];
-}
-
-export interface TinProposal {
-  applied: boolean;
-  tins: { tin_no: number | null; section_type: string; color: string; start_m: number; end_m: number;
-          track_id: number; track_name: string; why: string }[];
-  created: number;
-  skipped_unnumbered: number;
-  warnings: string[];
-}
-
 export interface SurveyImport {
   read: boolean;
   reason?: string | null;

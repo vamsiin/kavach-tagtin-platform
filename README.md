@@ -639,7 +639,9 @@ The linked-element list shows suitable elements first (points for a T tag), near
 linked element must belong to the station; DATA-TOPOLOGY warns when a tag is linked to an unsuitable element or a
 turnout tag has no points.
 
-### Upload CSV for Elements, Tags and TINs (Oct 2026)
+### Upload CSV for Elements, Tags and TINs (Oct 2026; the buttons were removed in Dec 2026)
+
+> **Dec 2026:** the Upload CSV buttons on the Elements, Tags and TINs registers were removed, because the SIP and Site Survey uploads fill them (see below). The text that follows describes the file format and the API (`POST /stations/{id}/{elements|tags|tins}/import`), which are still there; the Towers and RSSI readings registers keep their Upload CSV button.
 
 Each of the three registers has an **Upload CSV** button next to **+ Add** (a .xlsx file works too). The file is
 checked first: every row is shown as *add*, *update* or *error*, with the reasons, using the same rules as the entry
@@ -733,13 +735,13 @@ It adds, for what is missing: signals (S1D distant, S1ID inner distant, S1A call
 
 **Lines and directions (assumed, to be checked).** The survey does not say which line an object stands on, but it shows which way each signal runs (the side most of the rows measured from it go to). Each signal and stop board is therefore put on the **main line of that direction** (DN MAIN for a down signal, UP MAIN for an up one); a starter whose stop board is the loop line's goes on the loop line. Its remarks say the line was assumed. Points, fouling marks, the BSLB, the LC gate and signals the table never measures from are left without a line.
 
-**Tags and TINs follow at once.** When the Elements have lines and an allotment chart is loaded, the import also adds the **proposed tags and TINs** (see the two proposal sections below; the SIP import links each neighbour to its "<neighbour>-<station> IB" row of the chart, which gives the block TINs). They are marked "Proposed"; because the lines were assumed, check them in Registers > Elements, then press **Propose tags / Propose TINs** again to add what was missing. Pressing **Fill Registers** on the survey again gives lines to elements the survey added before the lines existed.
+**Tags and TINs follow at once.** When the Elements have lines and an allotment chart is loaded, the import also adds the **proposed tags and TINs** (see the two proposal sections below; the SIP import links each neighbour to its "<neighbour>-<station> IB" row of the chart, which gives the block TINs). They are marked "Proposed"; because the lines were assumed, check them in Registers > Elements, then press **Fill Registers** on the survey row again after you correct the lines: it gives lines to elements the survey added before the lines existed and adds the tags and TINs that were missing.
 
 **What a survey table cannot say**, so it is left to the designer (each element's remarks say so): the lines of points and of loop signals other than the stop-board pair, a signal's lamps and exact type (main-line / loop-line / intermediate starter, route indicator), the LC class, and whether a distance on the block section runs the way the table was read (the elements far from the centre are listed to be checked). Elements beyond the station's lines (the neighbour's signals) are not added.
 
 ### Tag proposal (Dec 2026)
 
-Once the Elements are on their lines (assign the Line in Registers > Elements; the SIP and survey import leave it empty), **Registers > Tags > Propose tags** shows the tags the design rules call for and, once confirmed, adds them marked "Proposed" in their remarks. API: `POST /stations/{id}/tags/propose` (`?apply=true` adds them).
+Once the Elements are on their lines, the tags the design rules call for are added at the end of the **Site Survey import** (and again each time **Fill Registers** is pressed on the survey row), marked "Proposed" in their remarks. There is no button on the Tags register. API: `POST /stations/{id}/tags/propose` (`?apply=true` adds them).
 
 | Tag | Rule |
 |---|---|
@@ -753,7 +755,7 @@ Numbers come from the station's allotment chart (the lowest free number of the r
 
 ### TIN proposal (Dec 2026)
 
-With the Elements on their lines, the borders recorded and the allotment chart loaded, **Registers > TINs > Propose TINs** shows the TINs the layout needs and, once confirmed, adds them marked "Proposed". API: `POST /stations/{id}/tins/propose` (`?apply=true` adds them).
+With the Elements on their lines, the borders recorded and the allotment chart loaded, the TINs the layout needs are added at the end of the **Site Survey import** (and again on **Fill Registers**), marked "Proposed". There is no button on the TINs register. API: `POST /stations/{id}/tins/propose` (`?apply=true` adds them).
 
 - **Block TINs:** one per line of each neighbouring block section, from the neighbour's border to the station's inner limit: to the **BSLB** (or the Home signal) on the line trains arrive by, to the **Advanced Starter** on the line they depart by. The numbers are the neighbour's allotment (Aler-PBP-IB 217-220, Aler-WP-IB 221-224); the departing line takes the lower number.
 - **Station TINs:** each line between those limits, **cut at every stop signal, shunt signal, stop board and BSLB** on it; a loop is cut at its signals; what lies beyond a siding's first signal (outside KAVACH) has no TIN. Numbers come from the station's own allotment, ascending along the direction of running. Neighbouring TINs (consecutive on a line, either side of points, the two lines of one block section) get different colours.
