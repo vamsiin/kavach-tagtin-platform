@@ -439,8 +439,19 @@ export interface SipImport {
   warnings: string[];
 }
 
+export interface SurveyImport {
+  read: boolean;
+  reason?: string | null;
+  centre_m: number | null;
+  rows: number;
+  elements_added: string[];
+  already_there: string[];
+  warnings: string[];
+}
+
 export interface InputDocument {
   sip_import?: SipImport | null;
+  survey_import?: SurveyImport | null;
   id: number;
   station_id: number;
   doc_type: string;

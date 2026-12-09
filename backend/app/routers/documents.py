@@ -143,6 +143,16 @@ async def upload_document(
         # the Lines, Adjacent stations and border lines are filled from the SIP (only what is missing)
         from ..sip_import import import_from_document
         out.sip_import = schemas.SipImportOut(**import_from_document(db, station, doc))
+        # a survey uploaded earlier was waiting for the station centre: read it now
+        sv = docsvc.current_documents(db, station_id).get(docsvc.SITE_SURVEY)
+        if sv is not None and out.sip_import.read:
+            from ..survey_import import import_from_document as import_survey
+            res = import_survey(db, station, sv)
+            if res["elements_added"]:
+                out.survey_import = schemas.SurveyImportOut(**res)
+    elif doc_type == docsvc.SITE_SURVEY:
+        from ..survey_import import import_from_document as import_survey
+        out.survey_import = schemas.SurveyImportOut(**import_survey(db, station, doc))
     return out
 
 
@@ -158,6 +168,20 @@ def import_sip(station_id: int, doc_id: int, db: Session = Depends(get_db),
         raise HTTPException(422, "Only a Signal Interlocking Plan (SIP) can be read for lines and neighbouring stations")
     from ..sip_import import import_from_document
     return schemas.SipImportOut(**import_from_document(db, station, doc))
+
+
+@router.post("/{station_id}/documents/{doc_id}/import-survey", response_model=schemas.SurveyImportOut)
+def import_survey_doc(station_id: int, doc_id: int, db: Session = Depends(get_db),
+                      user: models.UserORM = Depends(get_current_user)):
+    """Read a stored Site Survey again and add the Elements that are still missing."""
+    station = _station_or_404(station_id, db)
+    _require_uploader(user, station)
+    _require_draft(station)
+    doc = _doc_or_404(station_id, doc_id, db)
+    if doc.doc_type != docsvc.SITE_SURVEY:
+        raise HTTPException(422, "Only a Site Survey Report can be read for elements")
+    from ..survey_import import import_from_document as import_survey
+    return schemas.SurveyImportOut(**import_survey(db, station, doc))
 
 
 @router.get("/{station_id}/documents", response_model=list[schemas.InputDocumentOut])

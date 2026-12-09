@@ -550,8 +550,20 @@ class SipImportOut(BaseModel):
     warnings: list[str] = []
 
 
+class SurveyImportOut(BaseModel):
+    """What reading a Site Survey put into the Elements register."""
+    read: bool = True
+    reason: str | None = None
+    centre_m: float | None = None
+    rows: int = 0
+    elements_added: list[str] = []
+    already_there: list[str] = []
+    warnings: list[str] = []
+
+
 class InputDocumentOut(BaseModel):
     sip_import: SipImportOut | None = None
+    survey_import: SurveyImportOut | None = None
     id: int
     station_id: int
     doc_type: str

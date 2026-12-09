@@ -8,7 +8,7 @@ import type {
   ReportType, GeneratedReport, Revision,
   Checklist, ChecklistRule, ChecklistChange, ManualChecklist,
   Dashboard, StationChange, Baseline, BaselineDiff,
-  DocType, InputDocument, SipImport, DxfImportResult, DxfCalibration, DxfCommitPayload, Traceability,
+  DocType, InputDocument, SipImport, SurveyImport, DxfImportResult, DxfCalibration, DxfCommitPayload, Traceability,
 } from "./types";
 
 // Defaults to the SAME host the browser used to load this page, on port 8000 --
@@ -259,6 +259,8 @@ export const api = {
   },
   importSip: (stationId: number, docId: number) =>
     request<SipImport>(`/stations/${stationId}/documents/${docId}/import-sip`, { method: "POST" }),
+  importSurvey: (stationId: number, docId: number) =>
+    request<SurveyImport>(`/stations/${stationId}/documents/${docId}/import-survey`, { method: "POST" }),
   deleteDocument: (stationId: number, docId: number) =>
     request<void>(`/stations/${stationId}/documents/${docId}`, { method: "DELETE" }),
   // Download needs the bearer token, so it can't be a plain <a href> -- fetch the

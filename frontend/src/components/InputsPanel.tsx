@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { DocType, InputDocument, Element, SipImport } from "../types";
+import type { DocType, InputDocument, Element, SipImport, SurveyImport } from "../types";
 import { api } from "../api";
 import { useCan } from "../auth/AuthContext";
 import { DxfReviewPanel } from "./DxfReviewPanel";
@@ -33,6 +33,7 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
   const [error, setError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [sipResult, setSipResult] = useState<SipImport | null>(null);
+  const [surveyResult, setSurveyResult] = useState<SurveyImport | null>(null);
   const [dxfDocId, setDxfDocId] = useState<number | null>(null);
   const [dxfFile, setDxfFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -71,6 +72,7 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
       setVersionLabel("");
       setNotes("");
       await showSipResult(doc.sip_import ?? null);
+      await showSurveyResult(doc.survey_import ?? null);
       await reload();
     } catch (err) {
       setError(String(err));
@@ -84,6 +86,21 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
     setSipResult(r);
     if (r && (r.lines_added.length || r.adjacent_added.length || r.borders_added.length || r.centre_set)) {
       await onRegistersChanged();
+    }
+  }
+
+  /** A Site Survey fills the Elements with their chainages: show what was added, and refresh the registers. */
+  async function showSurveyResult(r: SurveyImport | null) {
+    setSurveyResult(r);
+    if (r && r.elements_added.length) await onRegistersChanged();
+  }
+
+  async function handleReadSurvey(d: InputDocument) {
+    setError(null);
+    try {
+      await showSurveyResult(await api.importSurvey(stationId, d.id));
+    } catch (err) {
+      setError(String(err));
     }
   }
 
@@ -182,6 +199,29 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
           </div>
         )}
 
+        {surveyResult && (
+          <div className={surveyResult.read && !surveyResult.reason ? "status-banner ok" : "status-banner fail"}>
+            {surveyResult.reason ? <>The Site Survey was not read into the Elements: {surveyResult.reason}</> : (
+              <>
+                <strong>Site Survey read</strong> ({surveyResult.rows} distances, station centre {surveyResult.centre_m} m).{" "}
+                {surveyResult.elements_added.length === 0
+                  ? "Nothing new to add: those elements are already in the Registers."
+                  : `${surveyResult.elements_added.length} elements added with their chainages:`}
+                {surveyResult.elements_added.length > 0 && <div className="muted small">{surveyResult.elements_added.join("; ")}</div>}
+                {surveyResult.elements_added.length > 0 && (
+                  <div className="muted small">
+                    The survey does not say which line an element stands on, which end of points is the A-end, a signal's lamps
+                    or whether a plain "S3" is a starter: each added element says what to confirm in its remarks. Assign the lines
+                    in Registers &gt; Elements.
+                  </div>
+                )}
+                {surveyResult.warnings.map((w, i) => <div key={i} className="muted small">⚠ {w}</div>)}
+              </>
+            )}
+            <button className="link-btn" onClick={() => setSurveyResult(null)}>Dismiss</button>
+          </div>
+        )}
+
         <table className="register-table">
           <thead>
             <tr><th>Type</th><th>Rev</th><th>Label</th><th>File</th><th>Size</th><th>Uploaded</th><th>SHA-256</th><th></th></tr>
@@ -202,6 +242,10 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
                 <td>{d.uploaded_by}<div className="muted small">{d.uploaded_at.slice(0, 16).replace("T", " ")}</div></td>
                 <td><code title={d.sha256}>{d.sha256.slice(0, 10)}…</code></td>
                 <td className="row-actions">
+                  {d.doc_type === "SITE_SURVEY" && canUpload && (
+                    <button className="link-btn" onClick={() => handleReadSurvey(d)}
+                      title="Add the Elements (signals, points, boards ...) with their chainages that are not yet in the Registers">Fill Registers</button>
+                  )}
                   {d.doc_type === "SIP" && canUpload && (
                     <button className="link-btn" onClick={() => handleReadSip(d)}
                       title="Add the Lines, Adjacent stations and border lines that are not yet in the Registers">Fill Registers</button>

@@ -725,6 +725,14 @@ When a **SIP** is uploaded in the Inputs tab (or **Fill Registers** is pressed o
 
 A SIP is not drawn to scale and gives **no chainages for where a line starts and ends or where the border is**, so those are **provisional** (a main line runs to half way to each neighbour, a loop 500 m either side of the centre, a border half way to the neighbour) and say so in their remarks: confirm them from the RFID layout or the survey. Only what is missing is added; a line, neighbour or border that exists is never changed. Needs a **PDF with text** (a PDF reader package: PyMuPDF or `pypdf`) or a **DXF**; a scanned picture or a .dwg cannot be read, and the upload still succeeds.
 
+### Site Survey import: Elements with their chainages (Dec 2026)
+
+Upload the **Site Survey Report** (the "physical odometry" table of From / To / metres, as a PDF with text, an Excel sheet or a CSV with the columns From, To, Chainage) in the Inputs tab, or press **Fill Registers** on its row. The distances are worked out from the **station centre** (one row ties an object to "STN Center"; the centre chainage comes from the SIP, "Km.262.75 / CH:0.00m", or the station's own), so a survey uploaded before the SIP is read as soon as the SIP arrives.
+
+It adds, for what is missing: signals (S1D distant, S1ID inner distant, S1A calling-on, SH22 shunt; a plain S1 is a Home if its distants are in the survey, an advanced starter if it measures to a distant over 1.5 km on, otherwise a starter), **points with both ends** (the end the fouling marks are measured from becomes the A-end), fouling marks, the two stop boards, BSLB, the LC gate and the sand hump. On the Aler survey every signal, points end, fouling mark and board lands within 3 m of the surveyed register.
+
+**What a survey table cannot say**, so it is left to the designer (each element's remarks say so): **which line** an element stands on (the Line is left empty), its direction, a signal's lamps and exact type (main-line / loop-line / intermediate starter, route indicator), the LC class, and whether a distance on the block section runs the way the table was read (the elements far from the centre are listed to be checked). Elements beyond the station's lines (the neighbour's signals) are not added. **Tags and TINs are not filled from the SIP and the survey**: they need each element's line and direction, which these two documents do not give.
+
 ### Team decisions of 23 Nov 2026 (rules and data)
 
 - **G tag distance from the LC gate: 550-850 m** (latest TAN RDSO guideline; it depends on train speed and auto-whistling, so 605, 610, 654 m ... are normal). The earlier "minimum 600 m, no maximum" is no longer the default; it can still be set per workspace (Checklist > H2.9).
