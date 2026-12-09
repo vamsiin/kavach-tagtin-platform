@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { DocType, InputDocument, Element } from "../types";
+import type { DocType, InputDocument, Element, SipImport } from "../types";
 import { api } from "../api";
 import { useCan } from "../auth/AuthContext";
 import { DxfReviewPanel } from "./DxfReviewPanel";
@@ -32,6 +32,7 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [sipResult, setSipResult] = useState<SipImport | null>(null);
   const [dxfDocId, setDxfDocId] = useState<number | null>(null);
   const [dxfFile, setDxfFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -66,14 +67,32 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
     setBusy(true);
     setError(null);
     try {
-      await api.uploadDocument(stationId, file, docType, versionLabel, notes);
+      const doc = await api.uploadDocument(stationId, file, docType, versionLabel, notes);
       setVersionLabel("");
       setNotes("");
+      await showSipResult(doc.sip_import ?? null);
       await reload();
     } catch (err) {
       setError(String(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** A SIP fills the Lines, Adjacent stations and border lines: show what was added, and refresh the registers. */
+  async function showSipResult(r: SipImport | null) {
+    setSipResult(r);
+    if (r && (r.lines_added.length || r.adjacent_added.length || r.borders_added.length || r.centre_set)) {
+      await onRegistersChanged();
+    }
+  }
+
+  async function handleReadSip(d: InputDocument) {
+    setError(null);
+    try {
+      await showSipResult(await api.importSip(stationId, d.id));
+    } catch (err) {
+      setError(String(err));
     }
   }
 
@@ -138,6 +157,30 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
         )}
         {readOnly && <p className="muted small">Inputs are read-only for you here: the station is not in Draft, your role cannot upload, or another designer is assigned.</p>}
         {error && <div className="error">{error}</div>}
+        {sipResult && (
+          <div className={sipResult.read ? "status-banner ok" : "status-banner fail"}>
+            {!sipResult.read ? <>The SIP could not be read for lines and neighbouring stations: {sipResult.reason}</> : (
+              <>
+                <strong>SIP read.</strong>{" "}
+                {sipResult.lines_added.length + sipResult.adjacent_added.length + sipResult.borders_added.length === 0
+                  ? "Nothing new to add: the Lines, Adjacent stations and border lines are already in the Registers."
+                  : "Added to the Registers:"}
+                {sipResult.centre_set && <div>Station centre line: {sipResult.centre_m} m</div>}
+                {sipResult.lines_added.length > 0 && <div>Lines: {sipResult.lines_added.join(", ")}</div>}
+                {sipResult.adjacent_added.length > 0 && <div>Adjacent stations: {sipResult.adjacent_added.join("; ")}</div>}
+                {sipResult.borders_added.length > 0 && <div>Border lines: {sipResult.borders_added.join("; ")}</div>}
+                {(sipResult.lines_added.length > 0 || sipResult.borders_added.length > 0) && (
+                  <div className="muted small">
+                    A SIP is not to scale and gives no chainages: each line's start and end, and each border's location, are
+                    provisional. Confirm them from the RFID layout or the survey.
+                  </div>
+                )}
+                {sipResult.warnings.map((w, i) => <div key={i} className="muted small">⚠ {w}</div>)}
+              </>
+            )}
+            <button className="link-btn" onClick={() => setSipResult(null)}>Dismiss</button>
+          </div>
+        )}
 
         <table className="register-table">
           <thead>
@@ -159,6 +202,10 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
                 <td>{d.uploaded_by}<div className="muted small">{d.uploaded_at.slice(0, 16).replace("T", " ")}</div></td>
                 <td><code title={d.sha256}>{d.sha256.slice(0, 10)}…</code></td>
                 <td className="row-actions">
+                  {d.doc_type === "SIP" && canUpload && (
+                    <button className="link-btn" onClick={() => handleReadSip(d)}
+                      title="Add the Lines, Adjacent stations and border lines that are not yet in the Registers">Fill Registers</button>
+                  )}
                   {d.original_filename.toLowerCase().endsWith(".dxf") && (
                     <button className="link-btn" onClick={() => { setDxfFile(null); setDxfDocId(d.id); }}>Review DXF</button>
                   )}

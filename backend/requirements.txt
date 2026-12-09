@@ -13,3 +13,4 @@ xlrd>=2.0
 xlwt>=1.3  # test-only: used to generate a real .xls file in test_toc_multiformat.py
            # / test_toc_upload_endpoint.py; the running app only ever reads .xls
            # uploads (via xlrd above), never writes them
+pypdf>=4.0   # reads the text of a SIP PDF (lines, adjacent stations); pure Python

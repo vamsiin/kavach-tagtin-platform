@@ -711,6 +711,20 @@ Each item below was compared with the approved layout (`docs/layout-review/nov6_
 - Tag numbers follow the line (SCR: DN odd, UP even; ECR is the other way round, set by the workspace's DN direction). A T tag follows the line its points lead to, so R-843 (P13 -> UP LOOP) is flagged: it should be even unless the Railway agrees an odd number (record a deviation).
 - Route indicators: multi-lamp is drawn as the 7 x 5 lamp matrix (Type I) and is generally on Home signals; stencil (M / B / G) generally on starters; a rule warns otherwise.
 
+### SIP import: Lines, Adjacent stations and border lines (Dec 2026)
+
+When a **SIP** is uploaded in the Inputs tab (or **Fill Registers** is pressed on its row), the tool reads the SIP's text and adds what the Registers are missing:
+
+| From the SIP | Registers |
+|---|---|
+| "Km.262.75 / CH:0.00m" | the station centre line (only if blank) |
+| `SIP.SCR.SC.ALER.IPU.1100B` | the SIP drawing number (only if blank; a different one is warned) |
+| DN MAIN, UP MAIN, UP LOOP, COMMON LOOP | **Lines**, with line type and direction |
+| `(WANGAPALLI-10.45Km)(WP)` left / right of the plan | **Adjacent stations**: name, code, distance, side (left = lower km), single / double line; KAVACH ID from the allotment chart when the name matches |
+| the lines running to each neighbour | **Border lines**, one per main line |
+
+A SIP is not drawn to scale and gives **no chainages for where a line starts and ends or where the border is**, so those are **provisional** (a main line runs to half way to each neighbour, a loop 500 m either side of the centre, a border half way to the neighbour) and say so in their remarks: confirm them from the RFID layout or the survey. Only what is missing is added; a line, neighbour or border that exists is never changed. Needs a **PDF with text** (a PDF reader package: PyMuPDF or `pypdf`) or a **DXF**; a scanned picture or a .dwg cannot be read, and the upload still succeeds.
+
 ### Team decisions of 23 Nov 2026 (rules and data)
 
 - **G tag distance from the LC gate: 550-850 m** (latest TAN RDSO guideline; it depends on train speed and auto-whistling, so 605, 610, 654 m ... are normal). The earlier "minimum 600 m, no maximum" is no longer the default; it can still be set per workspace (Checklist > H2.9).

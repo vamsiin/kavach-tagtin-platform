@@ -805,7 +805,7 @@ def check_topology(station: Station, elements: list[Element], tags: list[Tag], t
                             "loops, sidings) so elements, tags and TINs can be placed on them")]
     out: list[CheckResult] = []
 
-    def on_line(ref, track_id, lo, hi, what):
+    def on_line(ref, track_id, lo, hi, what, also=None):
         if track_id is None:
             out.append(CheckResult("DATA-TOPOLOGY", title, "FAIL", f"{what} {ref}: not placed on a line",
                                    subject_ref=ref))
@@ -816,6 +816,8 @@ def check_topology(station: Station, elements: list[Element], tags: list[Tag], t
                                    subject_ref=ref))
             return
         ok = tr.start_m - tol <= lo and hi <= tr.end_m + tol
+        if not ok and also is not None and also[0] - tol <= lo and hi <= also[1] + tol:
+            ok = True               # a T tag stands on the turnout, between the A-end and B-end, where neither line runs
         where = f"{lo:g} m" if lo == hi else f"{lo:g}-{hi:g} m"
         out.append(CheckResult("DATA-TOPOLOGY", title, "PASS" if ok else "FAIL",
                                f"{what} {ref} at {where} on {tr.name}"
@@ -834,8 +836,11 @@ def check_topology(station: Station, elements: list[Element], tags: list[Tag], t
     from ..domain import LINK_HINTS, suitable_link
     els = {e.id: e for e in elements}
     for t in tags:
-        on_line(t.tag_ref, t.track_id, t.location_m, t.location_m, "Tag")
         el = els.get(t.linked_element_id)
+        span = None
+        if t.tag_type == "T" and el is not None and el.element_type == POINTS and getattr(el, "b_end_m", None) is not None:
+            span = (min(el.location_m, el.b_end_m), max(el.location_m, el.b_end_m))
+        on_line(t.tag_ref, t.track_id, t.location_m, t.location_m, "Tag", span)
         if el is not None:
             ok = suitable_link(t.tag_type, el.element_type)
             out.append(CheckResult("DATA-TOPOLOGY", "Tag linked to a suitable element", "PASS" if ok else "FAIL",

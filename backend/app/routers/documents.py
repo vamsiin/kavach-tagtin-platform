@@ -138,7 +138,26 @@ async def upload_document(
     _require_uploader(user, station)
     _require_draft(station)
     doc = await _store_upload(station, file, doc_type, version_label, notes, user, db)
-    return _doc_out(doc, _current_ids(db, station_id))
+    out = _doc_out(doc, _current_ids(db, station_id))
+    if doc_type == docsvc.SIP:
+        # the Lines, Adjacent stations and border lines are filled from the SIP (only what is missing)
+        from ..sip_import import import_from_document
+        out.sip_import = schemas.SipImportOut(**import_from_document(db, station, doc))
+    return out
+
+
+@router.post("/{station_id}/documents/{doc_id}/import-sip", response_model=schemas.SipImportOut)
+def import_sip(station_id: int, doc_id: int, db: Session = Depends(get_db),
+               user: models.UserORM = Depends(get_current_user)):
+    """Read a stored SIP again and add the Lines, Adjacent stations and border lines that are still missing."""
+    station = _station_or_404(station_id, db)
+    _require_uploader(user, station)
+    _require_draft(station)
+    doc = _doc_or_404(station_id, doc_id, db)
+    if doc.doc_type != docsvc.SIP:
+        raise HTTPException(422, "Only a Signal Interlocking Plan (SIP) can be read for lines and neighbouring stations")
+    from ..sip_import import import_from_document
+    return schemas.SipImportOut(**import_from_document(db, station, doc))
 
 
 @router.get("/{station_id}/documents", response_model=list[schemas.InputDocumentOut])

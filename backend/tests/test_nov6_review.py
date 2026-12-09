@@ -349,3 +349,19 @@ def test_nov23_siding_tin_to_first_exit_tag_border_route_tags_and_two_character_
     assert summarize(cross_validate_station([missing_inside], tags))["fail_count"] == 1                  # a tag in the middle is a real gap
 
     assert normalise_aspects("R/Y/G+RI:M:12") == "R/Y/G+RI:M:12" and split_route_indicator("R/Y/G+RI:M:99") == ("R/Y/G", "M", "99")
+
+
+def test_t_tag_on_the_turnout_is_not_outside_the_line():
+    """Aler R-834 (262150) is the T tag of P12 (A 262103 / B 262197) but the COMMON LOOP starts at 262175: a T tag stands
+    on the turnout, between its ends, so it is not 'outside the line'."""
+    from app.domain import Element, Station, Tag, Track
+    from app.rules.engine import check_topology
+    st = Station(1, "Aler", "1", 262750, tracks=[Track(3, "COMMON LOOP", "Loop", 262175, 263146),
+                                                 Track(1, "DN MAIN", "Main", 259740, 265279)])
+    p12 = Element(12, "P12", "Points / Turnout", 262103, track_id=1, to_track_id=3, b_end_m=262197)
+    t = Tag(1, "R-834", "T", 262150, 834, "Reverse", linked_element_id=12, track_id=3)
+    res = [r for r in check_topology(st, [p12], [t], []) if r.subject_ref == "R-834" and "outside" in r.message or
+           (r.subject_ref == "R-834" and r.status == "FAIL")]
+    assert res == []
+    stray = Tag(2, "R-9", "T", 262100, 9, "Reverse", linked_element_id=12, track_id=3)       # 262100 is before the A-end 262103
+    assert any(r.status == "FAIL" and "outside the line" in r.message for r in check_topology(st, [p12], [stray], []))

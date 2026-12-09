@@ -426,7 +426,21 @@ export interface DocType {
   required: boolean;
 }
 
+export interface SipImport {
+  read: boolean;
+  reason?: string | null;
+  drawing_no: string;
+  centre_m: number | null;
+  centre_set: boolean;
+  lines_added: string[];
+  adjacent_added: string[];
+  borders_added: string[];
+  already_there: string[];
+  warnings: string[];
+}
+
 export interface InputDocument {
+  sip_import?: SipImport | null;
   id: number;
   station_id: number;
   doc_type: string;

@@ -536,7 +536,22 @@ class AdminResetPasswordRequest(BaseModel):
 # ---------------------------------------------------------------------------
 # Phase 1: input documents, DXF import, traceability
 # ---------------------------------------------------------------------------
+class SipImportOut(BaseModel):
+    """What reading a SIP put into the registers (Lines, Adjacent stations, border lines)."""
+    read: bool = True
+    reason: str | None = Field(default=None, description="Why the SIP could not be read, when read is false")
+    drawing_no: str = ""
+    centre_m: float | None = None
+    centre_set: bool = False
+    lines_added: list[str] = []
+    adjacent_added: list[str] = []
+    borders_added: list[str] = []
+    already_there: list[str] = []
+    warnings: list[str] = []
+
+
 class InputDocumentOut(BaseModel):
+    sip_import: SipImportOut | None = None
     id: int
     station_id: int
     doc_type: str

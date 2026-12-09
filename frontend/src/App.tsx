@@ -218,7 +218,7 @@ function MainContent() {
 
           {tab === "inputs" && (
             <InputsPanel stationId={selected.id} readOnly={readOnly} existingElements={elements}
-              onRegistersChanged={async () => { await reloadElements(); await reloadTags(); }} />
+              onRegistersChanged={async () => { await reloadElements(); await reloadTags(); await reloadTracks(); setAdjacent(await api.listAdjacent(selected.id)); }} />
           )}
 
           {tab === "trace" && <TraceabilityPanel stationId={selected.id} />}
