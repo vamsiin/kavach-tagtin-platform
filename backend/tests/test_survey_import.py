@@ -87,3 +87,33 @@ def test_a_survey_waits_for_the_sip_to_give_the_station_centre(client, users):
     assert r.json()["sip_import"]["read"] and r.json()["survey_import"]["elements_added"]
     els = {e["element_ref"] for e in client.get(f"/stations/{sid}/elements", headers=des).json()}
     assert {"S1", "S29", "P12", "FM-P12"} <= els
+
+
+def test_sip_then_survey_fills_elements_lines_tags_and_tins(client, users):
+    """The designer's flow on Aler: allotment chart loaded, SIP uploaded, survey uploaded. The elements, with their lines
+    where the survey shows them, and the proposed tags and TINs all appear."""
+    from test_allotment import CHART
+    des, admin = users["des"], users["admin"]
+    r = client.post("/allotment-charts", json=CHART, headers=admin)
+    assert r.status_code in (200, 201), r.text
+    sid = _station(client, des, centre=None)
+    s = _upload(client, des, sid, "SIP", "sip.dxf", _dxf(ALER_ITEMS)).json()["sip_import"]
+    assert s["read"] and len(s["lines_added"]) == 4
+    adj = {a["short_code"]: a for a in client.get(f"/stations/{sid}/adjacent-stations", headers=des).json()}
+    assert adj["WP"]["kavach_station_id"] == "00104" and adj["PBP"]["kavach_station_id"] == "00102"   # the IB rows of the chart
+    r = _upload(client, des, sid, "SITE_SURVEY", "survey.csv", _csv(ALER_SURVEY_ROWS))
+    sv = r.json()["survey_import"]
+    assert sv["read"] and len(sv["elements_added"]) > 25
+    els = {e["element_ref"]: e for e in client.get(f"/stations/{sid}/elements", headers=des).json()}
+    tracks = {t["id"]: t["name"] for t in client.get(f"/stations/{sid}/tracks", headers=des).json()}
+    line = lambda ref: tracks.get(els[ref]["track_id"])
+    assert (line("S1"), els["S1"]["direction"]) == ("DN MAIN", "Down") and (line("S29"), els["S29"]["direction"]) == ("UP MAIN", "Up")
+    assert line("S28") == "UP MAIN" and line("S27") == "UP LOOP" and line("SB-LOOP") == "UP LOOP"     # the loop line's stop board
+    assert line("S3") == "DN MAIN" and els["P12"]["track_id"] is None                                  # points: not in the survey
+    assert els["S25"]["element_type"] == "Advanced Starter Signal" and line("S25") == "UP MAIN"
+    tags = client.get(f"/stations/{sid}/tags", headers=des).json()
+    tins = client.get(f"/stations/{sid}/tins", headers=des).json()
+    assert sv["tags_created"] == len(tags) > 20 and sv["tins_created"] == len(tins) > 8
+    assert {t["tag_type"] for t in tags} >= {"S", "N"} and all(t["tag_number"] for t in tags)
+    assert {t["section_type"] for t in tins} == {"Block", "Station"} and all(t["tin_no"] for t in tins)
+    assert next(t for t in tags if t["linked_element_id"] == els["S1"]["id"] and t["tag_type"] == "S")["location_m"] == 261789

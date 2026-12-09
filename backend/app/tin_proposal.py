@@ -42,6 +42,15 @@ class TinProposal:
     warnings: list[str] = field(default_factory=list)
 
 
+def _spaced(cuts: list[float], lo: float, hi: float) -> list[float]:
+    """Cuts closer than a minimum piece to the previous one (two signals a few metres apart) are one cut."""
+    out: list[float] = []
+    for m in sorted(cuts):
+        if (not out or m - out[-1] >= MIN_PIECE_M) and m - lo >= MIN_PIECE_M and hi - m >= MIN_PIECE_M:
+            out.append(m)
+    return out
+
+
 def propose_tins(station, elements: list, tins: list, own_numbers: list[int] | None,
                  adjacent_numbers: dict[str, list[int]] | None = None) -> TinProposal:
     """station: domain.Station (tracks, adjacent with borders, dn_direction); own_numbers: the station's TIN allotment;
@@ -124,7 +133,7 @@ def propose_tins(station, elements: list, tins: list, own_numbers: list[int] | N
             pieces.append(p)
         if arr_inner is not None and dep_inner is not None:
             lo, hi = sorted((arr_inner, dep_inner))
-            cuts = [m for m in stops(t.id) if lo + MIN_PIECE_M <= m <= hi - MIN_PIECE_M]
+            cuts = _spaced([m for m in stops(t.id) if lo + MIN_PIECE_M <= m <= hi - MIN_PIECE_M], lo, hi)
             edges = [lo] + cuts + [hi]
             seq = list(zip(edges, edges[1:]))
             for a, b in seq:
@@ -135,7 +144,7 @@ def propose_tins(station, elements: list, tins: list, own_numbers: list[int] | N
         if t.id in have:
             skipped.add(t.id)
             continue
-        cuts = [m for m in stops(t.id) if t.start_m + MIN_PIECE_M <= m <= t.end_m - MIN_PIECE_M]
+        cuts = _spaced([m for m in stops(t.id) if t.start_m + MIN_PIECE_M <= m <= t.end_m - MIN_PIECE_M], t.start_m, t.end_m)
         edges = [t.start_m] + cuts + [t.end_m]
         # points that lead to no recorded line are a siding: what lies beyond its first signal is outside KAVACH, no TIN
         sidings = [e.location_m for e in els if e.element_type == "Points / Turnout" and e.track_id == t.id and e.to_track_id is None]

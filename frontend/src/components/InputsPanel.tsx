@@ -92,7 +92,7 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
   /** A Site Survey fills the Elements with their chainages: show what was added, and refresh the registers. */
   async function showSurveyResult(r: SurveyImport | null) {
     setSurveyResult(r);
-    if (r && r.elements_added.length) await onRegistersChanged();
+    if (r && (r.elements_added.length || (r.tags_created ?? 0) || (r.tins_created ?? 0))) await onRegistersChanged();
   }
 
   async function handleReadSurvey(d: InputDocument) {
@@ -215,6 +215,14 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
                     in Registers &gt; Elements.
                   </div>
                 )}
+                {(surveyResult.tags_created ?? 0) + (surveyResult.tins_created ?? 0) > 0 && (
+                  <div>
+                    <strong>Proposed:</strong> {surveyResult.tags_created} tags and {surveyResult.tins_created} TINs, from the rules and the
+                    allotment chart (marked "Proposed" in their remarks). The lines were taken from the way the survey measures from each
+                    signal, so check them in Registers &gt; Elements; points and anything the survey does not place are still to do.
+                  </div>
+                )}
+                {(surveyResult.proposal_warnings ?? []).map((w, i) => <div key={"p" + i} className="muted small">⚠ {w}</div>)}
                 {surveyResult.warnings.map((w, i) => <div key={i} className="muted small">⚠ {w}</div>)}
               </>
             )}

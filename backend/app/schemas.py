@@ -559,6 +559,9 @@ class SurveyImportOut(BaseModel):
     elements_added: list[str] = []
     already_there: list[str] = []
     warnings: list[str] = []
+    tags_created: int = 0
+    tins_created: int = 0
+    proposal_warnings: list[str] = []
 
 
 class InputDocumentOut(BaseModel):

@@ -466,6 +466,9 @@ export interface SurveyImport {
   elements_added: string[];
   already_there: string[];
   warnings: string[];
+  tags_created?: number;
+  tins_created?: number;
+  proposal_warnings?: string[];
 }
 
 export interface InputDocument {

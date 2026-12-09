@@ -270,13 +270,16 @@ def apply_sip(db, station, data: SipData, doc) -> dict:
         existing = next((x for x in station.adjacent_stations
                          if (x.short_code or "").lower() == a.code.lower() or _tokens(a.code) <= _tokens(x.name)
                          or _tokens(a.name) <= _tokens(x.name)), None)
-        if existing is None:
-            row = None
-            try:
+        row = None
+        # the block section to a neighbour is its "<neighbour>-<station> IB" row of the allotment chart (the block TINs and tags)
+        try:
+            row = next((r for r in rows if _tokens(a.name) <= _tokens(r.name) and _tokens(station.name) <= _tokens(r.name)), None)
+            if row is None:
                 from .allotment import service as allot
                 row = allot.find_row(rows, None, a.name) if rows else None
-            except Exception:
-                row = None
+        except Exception:
+            row = None
+        if existing is None:
             existing = models.AdjacentStationORM(
                 station_id=station.id, name=a.name, side=a.side, short_code=a.code, distance_m=a.distance_m,
                 kavach_station_id=(row.station_id if row is not None and row.station_id else None),
@@ -289,6 +292,10 @@ def apply_sip(db, station, data: SipData, doc) -> dict:
             out["adjacent_added"].append(f"{a.name} ({a.code}), {a.distance_m / 1000:g} km, {a.side}")
         else:
             out["already_there"].append(f"neighbour {existing.name}")
+            if row is not None and row.station_id and (
+                    not existing.kavach_station_id or
+                    ((existing.remarks or "").startswith("Auto-filled from SIP") and existing.kavach_station_id != row.station_id)):
+                existing.kavach_station_id = row.station_id          # a blank one, or one this import set from the wrong row
         labels = [("DN line", "DN MAIN"), ("UP line", "UP MAIN")] if a.lines >= 2 else \
             [("Line", "DN MAIN" if "DN MAIN" in mains else "UP MAIN")]
         sign = -1 if a.side == "Lower km" else 1

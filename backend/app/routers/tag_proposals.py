@@ -35,12 +35,17 @@ class TagProposalOut(BaseModel):
 @router.post("/{station_id}/tags/propose", response_model=TagProposalOut)
 def propose(station_id: int, apply: bool = Query(False, description="false = show the proposal only; true = add the tags"),
             db: Session = Depends(get_db), user: models.UserORM = Depends(get_current_user)):
-    from ..allotment import service as allot
-    from ..tag_proposal import propose_tags
     st = _get_station_or_404(station_id, db)
     if apply:
         _require_editable(st)
         _require_register_editor(user, st)
+    return build_tag_proposal(db, st, apply)
+
+
+def build_tag_proposal(db: Session, st: models.StationORM, apply: bool) -> TagProposalOut:
+    from ..allotment import service as allot
+    from ..tag_proposal import propose_tags
+    station_id = st.id
     d = st.to_domain()
     els = [e.to_domain() for e in db.query(models.ElementORM).filter_by(station_id=station_id).all()]
     tags = [t.to_domain() for t in db.query(models.TagORM).filter_by(station_id=station_id).all()]
@@ -106,12 +111,17 @@ class TinProposalOut(BaseModel):
 def propose_tin_rows(station_id: int, apply: bool = Query(False, description="false = show the proposal only; true = add the TINs"),
                      db: Session = Depends(get_db), user: models.UserORM = Depends(get_current_user)):
     """The block and station TINs the layout needs, from the Elements (on their lines), the borders and the allotment chart."""
-    from ..allotment import service as allot
-    from ..tin_proposal import propose_tins
     st = _get_station_or_404(station_id, db)
     if apply:
         _require_editable(st)
         _require_register_editor(user, st)
+    return build_tin_proposal(db, st, apply)
+
+
+def build_tin_proposal(db: Session, st: models.StationORM, apply: bool) -> TinProposalOut:
+    from ..allotment import service as allot
+    from ..tin_proposal import propose_tins
+    station_id = st.id
     d = st.to_domain()
     els = [e.to_domain() for e in db.query(models.ElementORM).filter_by(station_id=station_id).all()]
     tins = [t.to_domain() for t in db.query(models.TINORM).filter_by(station_id=station_id).all()]
