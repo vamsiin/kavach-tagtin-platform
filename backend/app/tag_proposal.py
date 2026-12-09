@@ -1,0 +1,202 @@
+"""Tag proposal: the RFID tags the design rules call for, worked out from the Elements (with their lines) and numbered from
+the station's allotment chart.
+
+What it proposes (each rule is the one the platform already checks):
+  S  a signal foot tag at every signal, shunt signal, stop board and BSLB (a calling-on signal or a shunt signal that
+     stands on a main signal's post shares that signal's tag)                                           H2.6
+  N  an approach tag 200 m before each signal's foot tag, unless a tag already lies 150-250 m before it   H2.7
+  T  a turnout tag at the centre of each set of points (midpoint of the A-end and B-end, 0.5 m rounds up)  DATA-TURNOUT
+  G  a gate tag 600 m before an LC gate, on each main line that passes it                                  H2.9 (550-850 m)
+  N  further tags so that no two consecutive tags on a line and direction are more than 1000 m apart       H2.5
+
+What it does not propose, because the Elements do not say enough: exit (X), dead stop (D), adjacent line (L) and adjustment
+(A) tags, border tags, and duplicate tag pairs. A tag that already exists (the same type within a few metres on the line,
+or the foot tag already linked to the signal) is never proposed again.
+
+Numbers: DN lines take odd and UP lines even numbers (a COMMON LOOP: odd for S, N and G tags; a T tag follows the line its
+points lead to). On each line they ascend in the direction of running, from the lowest number the allotment chart still
+leaves free.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+APPROACH_M = 200
+APPROACH_MIN_M = 150
+APPROACH_MAX_M = 250
+GATE_M = 600
+MAX_GAP_M = 1000
+COLOCATED_M = 3
+
+
+@dataclass
+class Proposed:
+    tag_type: str
+    location_m: int
+    direction: str
+    track_id: int | None
+    linked_element_id: int | None = None
+    why: str = ""
+    number: int | None = None
+    ref: str = ""
+    parity_track: int | None = None          # the line whose parity the number follows (a T tag: the line its points lead to)
+
+
+@dataclass
+class Proposal:
+    tags: list[Proposed] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+def _half_up(x: float) -> int:
+    return int(math.floor(x + 0.5))
+
+
+def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | None) -> Proposal:
+    """station: domain.Station (tracks, dn_direction); elements / tags: the domain objects already in the registers."""
+    from .domain import expected_line_direction, is_signal_type
+    out = Proposal()
+    tracks = {t.id: t for t in station.tracks}
+    dn = getattr(station, "dn_direction", "Nominal") or "Nominal"
+    up = "Reverse" if dn == "Nominal" else "Nominal"
+
+    def line_type(tid):
+        t = tracks.get(tid)
+        return (t.line_type if t is not None else None) or ""
+
+    def run_dir(e) -> str:
+        d = (e.direction or "").strip().capitalize()
+        if d == "Down":
+            return dn
+        if d == "Up":
+            return up
+        if d in ("Nominal", "Reverse"):
+            return d
+        x = expected_line_direction(line_type(e.track_id), dn)
+        return x if x in ("Nominal", "Reverse") else "Nominal"
+
+    existing = list(tags)
+    made: list[Proposed] = []
+
+    def taken(tag_type: str, m: float, tid, within: float = 2.0) -> bool:
+        return any(t.tag_type == tag_type and abs(t.location_m - m) <= within and (tid is None or t.track_id in (None, tid))
+                   for t in existing) or any(p.tag_type == tag_type and abs(p.location_m - m) <= within and p.track_id == tid
+                                             for p in made)
+
+    placed = [e for e in elements if e.track_id in tracks and e.location_m is not None]
+    # ---- S: signal foot tags
+    mains = [e for e in placed if is_signal_type(e.element_type) and e.element_type not in ("Shunt Signal", "Calling-on Signal")]
+    signals_for_n: list[tuple] = []
+    for e in sorted(placed, key=lambda e: (e.track_id, e.location_m)):
+        t = e.element_type or ""
+        board = t in ("BSLB Board", "Stop Board/Buffer Stop") or "Berthing" in t
+        if not (is_signal_type(t) or board) or t == "Other Misc Signals":
+            continue
+        if t in ("Shunt Signal", "Calling-on Signal") and any(
+                m is not e and m.track_id == e.track_id and abs(m.location_m - e.location_m) <= COLOCATED_M for m in mains):
+            continue                                              # stands on a main signal's post: shares its tag
+        d = run_dir(e)
+        if any(x.tag_type == "S" and x.linked_element_id == e.id for x in existing) or taken("S", e.location_m, e.track_id, 1):
+            if not board:
+                signals_for_n.append((e, d))                      # its foot tag is there: it still needs an approach tag
+            continue
+        made.append(Proposed("S", _half_up(e.location_m), d, e.track_id, e.id, f"foot tag of {e.element_ref}"))
+        if not board:
+            signals_for_n.append((e, d))
+    # ---- N: approach tags 200 m before the signal's foot tag
+    for e, d in signals_for_n:
+        sg = 1 if d == "Nominal" else -1
+        lo, hi = e.location_m - sg * APPROACH_MAX_M, e.location_m - sg * APPROACH_MIN_M
+        lo, hi = min(lo, hi), max(lo, hi)
+        starter = "Starter" in (e.element_type or "") and ("Advance" in e.element_type or "Intermediate" in e.element_type)
+        if starter:
+            lo, hi = (lo, e.location_m - sg * 1) if sg > 0 else (e.location_m + 1, hi)
+            lo, hi = min(lo, hi), max(lo, hi)
+        if any(lo <= t.location_m <= hi and t.track_id in (None, e.track_id) for t in existing) or any(
+                lo <= p.location_m <= hi and p.track_id == e.track_id for p in made):
+            continue                                              # a tag is already there to be the approach tag
+        made.append(Proposed("N", _half_up(e.location_m - sg * APPROACH_M), d, e.track_id, None,
+                             f"approach tag {APPROACH_M} m before {e.element_ref}"))
+    # ---- T: turnout tags at the point centres
+    for e in placed:
+        if e.element_type != "Points / Turnout" or e.to_track_id not in tracks or getattr(e, "b_end_m", None) is None:
+            continue
+        m = _half_up((e.location_m + e.b_end_m) / 2)
+        if any(t.tag_type == "T" and (t.linked_element_id == e.id or abs(t.location_m - m) <= 5) for t in existing) or \
+                taken("T", m, e.to_track_id, 5):
+            continue
+        x = expected_line_direction(line_type(e.to_track_id), dn)
+        d = x if x in ("Nominal", "Reverse") else up              # turnout tags run in the UP direction (the register's T tags)
+        # drawn on the loop a loop turnout leads to; a crossover between two main lines stays on the line it is entered on
+        on = e.to_track_id if "LOOP" in line_type(e.to_track_id) else e.track_id
+        made.append(Proposed("T", m, d, on, e.id, f"turnout tag at the centre of {e.element_ref}",
+                             parity_track=e.to_track_id))
+    # ---- G: gate tags
+    for e in placed:
+        if e.element_type != "LC Gate":
+            continue
+        for tr in station.tracks:
+            if (tr.line_type or "") not in ("DN MAIN", "UP MAIN", "DN LOOP", "UP LOOP") and tr.id != e.track_id:
+                continue
+            if not (tr.start_m <= e.location_m <= tr.end_m):
+                continue
+            d = expected_line_direction(tr.line_type, dn)
+            d = d if d in ("Nominal", "Reverse") else run_dir(e)
+            sg = 1 if d == "Nominal" else -1
+            m = _half_up(e.location_m - sg * GATE_M)
+            if any(t.tag_type == "G" and t.track_id in (None, tr.id) and abs(t.location_m - m) <= 100 for t in existing) or \
+                    taken("G", m, tr.id, 100):
+                continue
+            made.append(Proposed("G", m, d, tr.id, e.id, f"gate tag {GATE_M} m before {e.element_ref} on {tr.name}"))
+    # ---- N: no gap over 1000 m on a line and direction
+    groups: dict[tuple, list[float]] = {}
+    for t in existing:
+        if t.track_id in tracks and t.direction in ("Nominal", "Reverse"):
+            groups.setdefault((t.track_id, t.direction), []).append(t.location_m)
+    for p in made:
+        groups.setdefault((p.track_id, p.direction), []).append(p.location_m)
+    for (tid, d), ms in groups.items():
+        ms = sorted(set(ms))
+        for a, b in zip(ms, ms[1:]):
+            if b - a > MAX_GAP_M:
+                n = math.ceil((b - a) / MAX_GAP_M) - 1
+                step = (b - a) / (n + 1)
+                for k in range(1, n + 1):
+                    made.append(Proposed("N", _half_up(a + k * step), d, tid, None, f"a tag so that no gap exceeds {MAX_GAP_M} m"))
+    # nothing outside the line it is on (the first distant of a block has no approach tag before it)
+    made = [p for p in made if p.track_id in tracks and (p.tag_type == "T" or tracks[p.track_id].start_m - 1 <= p.location_m <= tracks[p.track_id].end_m + 1)]
+    # ---- numbers
+    made.sort(key=lambda p: (p.track_id, 0 if p.direction == "Nominal" else 1,
+                             p.location_m if p.direction == "Nominal" else -p.location_m))
+    used = {t.tag_number for t in existing if t.tag_number is not None}
+    free = sorted(n for n in (free_numbers or []) if n not in used)
+    if free_numbers is None:
+        out.warnings.append("No allotment chart is loaded for this station, so the tags are not numbered: give each its R- "
+                            "number from the chart.")
+    for p in made:
+        lt = line_type(p.parity_track if p.parity_track is not None else p.track_id)
+        if p.tag_type == "T":                                     # a T tag follows the line its points lead to
+            want_even = True if lt.startswith("UP") else False if lt.startswith("DN") else p.direction == up
+        elif lt == "COMMON LOOP":
+            want_even = False
+        elif lt.startswith("UP"):
+            want_even = True
+        elif lt.startswith("DN"):
+            want_even = False
+        else:
+            want_even = p.direction == up
+        # parity follows the SCR rule by default; an ECR workspace (DN = Reverse) numbers the other way round
+        if dn == "Reverse":
+            want_even = not want_even
+        if free_numbers is None:
+            continue
+        pick = next((n for n in free if (n % 2 == 0) == want_even), None)
+        if pick is None:
+            out.warnings.append(f"No free {'even' if want_even else 'odd'} number is left in the allotment chart for the "
+                                f"{p.tag_type} tag at {p.location_m} m ({tracks[p.track_id].name}): not numbered.")
+            continue
+        free.remove(pick)
+        p.number, p.ref = pick, f"R-{pick}"
+    out.tags = made
+    return out

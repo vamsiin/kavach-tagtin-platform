@@ -6,6 +6,7 @@ import { LoginScreen } from "./components/LoginScreen";
 import { StationPanel } from "./components/StationPanel";
 import { ElementsPanel } from "./components/ElementsPanel";
 import { TagsPanel } from "./components/TagsPanel";
+import { TagProposalButton } from "./components/TagProposalButton";
 import { TinsPanel } from "./components/TinsPanel";
 import { RegisterImport } from "./components/RegisterImport";
 import { TowersPanel } from "./components/TowersPanel";
@@ -253,7 +254,7 @@ function MainContent() {
                 dnDirection={byId(selected.workspace_id)?.dn_direction}
                 nextFree={allotment?.tags ? { odd: allotment.tags.next_free_odd, even: allotment.tags.next_free_even } : undefined}
                 readOnly={readOnly} lockReason={lockReason}
-                headerExtra={<RegisterImport stationId={selected.id} kind="tags" onDone={async () => { await reloadTags(); await reloadAllotment(); }} />}
+                headerExtra={<><TagProposalButton stationId={selected.id} onDone={async () => { await reloadTags(); await reloadAllotment(); }} /><RegisterImport stationId={selected.id} kind="tags" onDone={async () => { await reloadTags(); await reloadAllotment(); }} /></>}
                 onAdd={async (p) => { await api.addTag(selected.id, p); await reloadTags(); }}
                 onUpdate={async (id, p) => { await api.updateTag(selected.id, id, p); await reloadTags(); }}
                 onDelete={async (id) => { await api.deleteTag(selected.id, id); await reloadTags(); }} />

@@ -733,6 +733,20 @@ It adds, for what is missing: signals (S1D distant, S1ID inner distant, S1A call
 
 **What a survey table cannot say**, so it is left to the designer (each element's remarks say so): **which line** an element stands on (the Line is left empty), its direction, a signal's lamps and exact type (main-line / loop-line / intermediate starter, route indicator), the LC class, and whether a distance on the block section runs the way the table was read (the elements far from the centre are listed to be checked). Elements beyond the station's lines (the neighbour's signals) are not added. **Tags and TINs are not filled from the SIP and the survey**: they need each element's line and direction, which these two documents do not give.
 
+### Tag proposal (Dec 2026)
+
+Once the Elements are on their lines (assign the Line in Registers > Elements; the SIP and survey import leave it empty), **Registers > Tags > Propose tags** shows the tags the design rules call for and, once confirmed, adds them marked "Proposed" in their remarks. API: `POST /stations/{id}/tags/propose` (`?apply=true` adds them).
+
+| Tag | Rule |
+|---|---|
+| **S** | a foot tag at every signal, shunt signal, stop board and BSLB (a calling-on or shunt signal on a main signal's post shares its tag) |
+| **N** | an approach tag 200 m before each signal, unless a tag already lies 150-250 m before it (a starter: closer is allowed) |
+| **T** | at the centre of each set of points (midpoint, 0.5 m rounds up); on the loop a loop turnout leads to, on its own line for a crossover; running in the UP direction |
+| **G** | 600 m before an LC gate, on each main line that passes it |
+| **N** | extra tags so no two consecutive tags on a line and direction are over 1000 m apart |
+
+Numbers come from the station's allotment chart (the lowest free number of the right parity, ascending in the direction of running): DN lines odd, UP lines even, a common loop odd (ECR numbers the other way round). Never proposed, because the Elements do not say enough: exit (X), dead stop (D), adjacent line (L), adjustment (A) and border tags, and duplicate pairs. Tags that exist are not proposed again. On the Aler register (elements and lines) the proposal reproduces 42 of the 54 S / N / T / G tags in place (the rest are mostly extra sectional N tags), the numbers run 775, 777, 779 ... as the register's, and the proposed set passes every tag check (parity, spacing, approach distance, gate distance, allotment chart).
+
 ### Team decisions of 23 Nov 2026 (rules and data)
 
 - **G tag distance from the LC gate: 550-850 m** (latest TAN RDSO guideline; it depends on train speed and auto-whistling, so 605, 610, 654 m ... are normal). The earlier "minimum 600 m, no maximum" is no longer the default; it can still be set per workspace (Checklist > H2.9).
