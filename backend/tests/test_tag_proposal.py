@@ -104,3 +104,15 @@ def test_api_dry_run_apply_and_a_second_apply(client, users):
     # no allotment chart in this database: the tags have no number, so none can be added
     done = client.post(f"/stations/{sid}/tags/propose?apply=true", headers=des).json()
     assert done["created"] == 0 and done["skipped_unnumbered"] == 2 and any("allotment" in w for w in done["warnings"])
+
+
+def test_proposed_tags_carry_their_legend_shape_and_proposed_tins_their_direction():
+    from app.tin_proposal import propose_tins
+    els = [Element(1, "S1", "Main Home without Junction Route Indicator", 261789, track_id=1, direction="Down"),
+           Element(10, "P12", "Points / Turnout", 262103, track_id=1, to_track_id=3, b_end_m=262197)]
+    p = propose_tags(_station(), els, [], FREE)
+    assert {x.tag_type: x.legend for x in p.tags} == {"S": "Triangle", "N": "Triangle", "T": "Rectangle"}       # a turnout tag is a rectangle
+    t = propose_tins(_station(), [Element(3, "S5", "Loopline Starter", 262907, track_id=3),
+                                  Element(4, "S27", "Loopline Starter", 262268, track_id=4)], [], list(range(169, 193)), {})
+    d = {x.track_id: x.direction for x in t.tins}
+    assert d[3] == "Both" and d[4] == "Reverse"                  # a common loop runs both ways; the UP LOOP runs Reverse

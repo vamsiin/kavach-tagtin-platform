@@ -32,6 +32,7 @@ class ProposedTin:
     track_id: int
     color: str = ""
     why: str = ""
+    direction: str | None = None       # the direction of the line it is on: Nominal / Reverse, Both for a common loop
     adj: object = None                 # a block TIN: the neighbouring station it serves
     arriving: bool = False             # a block TIN: on the line trains arrive by
 
@@ -201,5 +202,8 @@ def propose_tins(station, elements: list, tins: list, own_numbers: list[int] | N
         taken = {q.color for q in done if touching(p, q)}
         p.color = next((c for c in palette if c not in taken), palette[0])
         done.append(p)
+    for p in pieces:
+        d = expected_line_direction(lt(p.track_id), dn)
+        p.direction = d if d in ("Nominal", "Reverse", "Both") else None
     out.tins = [p for p in sorted(pieces, key=lambda p: (p.track_id, p.start_m))]
     return out

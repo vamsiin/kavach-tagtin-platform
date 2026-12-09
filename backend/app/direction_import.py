@@ -115,7 +115,12 @@ def import_from_document(db, station, doc) -> dict:
         items = text_items(str(docsvc.absolute_path(doc)), docsvc.file_extension(doc.original_filename))
         found = tag_chainages(items)
     except SipUnreadable as ex:
-        return {**out, "reason": str(ex).replace("SIP", "layout")}
+        msg = str(ex).replace("SIP", "layout")
+        if "scanned picture" in msg:
+            msg = ("This PDF is a scanned picture of the printed layout (an image, with no text), so the tag numbers cannot be read "
+                   "from it. Upload the layout as exported from the CAD drawing (the '...-Model.pdf' file, whose tag numbers are text), "
+                   "or as a DXF.")
+        return {**out, "reason": msg}
     except Exception as ex:
         return {**out, "reason": f"The document could not be read ({type(ex).__name__}: {ex})."}
     out["read"] = True

@@ -48,7 +48,8 @@ def build_tag_proposal(db: Session, st: models.StationORM, apply: bool) -> TagPr
     station_id = st.id
     d = st.to_domain()
     els = [e.to_domain() for e in db.query(models.ElementORM).filter_by(station_id=station_id).all()]
-    tags = [t.to_domain() for t in db.query(models.TagORM).filter_by(station_id=station_id).all()]
+    tags_orm = db.query(models.TagORM).filter_by(station_id=station_id).all()
+    tags = [t.to_domain() for t in tags_orm]
     if not any(e.track_id is not None for e in els):
         raise HTTPException(422, "No element is placed on a line yet. Assign each element its line in Registers > Elements "
                                  "first: a tag needs the line and the direction.")
@@ -77,10 +78,13 @@ def build_tag_proposal(db: Session, st: models.StationORM, apply: bool) -> TagPr
             continue
         db.add(models.TagORM(station_id=station_id, tag_ref=p.ref, tag_number=p.number, tag_type=p.tag_type,
                              direction=p.direction, location_m=float(p.location_m), track_id=p.track_id,
-                             linked_element_id=p.linked_element_id,
+                             linked_element_id=p.linked_element_id, legend_shape=p.legend,
                              remarks=f"Proposed by the tag rules ({p.why}). Check it against the layout before use."))
         used_refs.add(p.ref)
         out.created += 1
+    for t in tags_orm:                                   # proposed tags added before the legend was filled in
+        if (t.remarks or "").startswith("Proposed by the tag rules") and not t.legend_shape:
+            t.legend_shape = "Rectangle" if t.tag_type == "T" else "Triangle"
     db.commit()
     if out.skipped_unnumbered:
         out.warnings.append(f"{out.skipped_unnumbered} tags had no number to give (no allotment chart, or no free number) "
@@ -149,10 +153,18 @@ def build_tin_proposal(db: Session, st: models.StationORM, apply: bool) -> TinPr
             out.skipped_unnumbered += 1
             continue
         db.add(models.TINORM(station_id=station_id, tin_no=p.tin_no, section_type=p.section_type, color=p.color,
-                             start_m=float(p.start_m), end_m=float(p.end_m), track_id=p.track_id,
+                             start_m=float(p.start_m), end_m=float(p.end_m), track_id=p.track_id, direction=p.direction,
                              remarks=f"Proposed by the TIN rules ({p.why}). A TIN shared through a turnout, or split at one for "
                                      f"the permitted routes, is set by the designer from the ToC."))
         out.created += 1
+    line_dir = {}
+    from ..domain import expected_line_direction
+    for tr in d.tracks:                                   # proposed TINs added before the direction was filled in
+        x = expected_line_direction(tr.line_type, getattr(d, "dn_direction", "Nominal") or "Nominal")
+        line_dir[tr.id] = x if x in ("Nominal", "Reverse", "Both") else None
+    for t in db.query(models.TINORM).filter_by(station_id=station_id).all():
+        if (t.remarks or "").startswith("Proposed by the TIN rules") and not t.direction and line_dir.get(t.track_id):
+            t.direction = line_dir[t.track_id]
     db.commit()
     if out.skipped_unnumbered:
         out.warnings.append(f"{out.skipped_unnumbered} TINs had no number to give and were not added.")

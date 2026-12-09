@@ -42,6 +42,11 @@ class Proposed:
     ref: str = ""
     parity_track: int | None = None          # the line whose parity the number follows (a T tag: the line its points lead to)
 
+    @property
+    def legend(self) -> str:
+        """As on the register and the layout: a turnout (T) tag is drawn as a rectangle, every other single tag as a triangle."""
+        return "Rectangle" if self.tag_type == "T" else "Triangle"
+
 
 @dataclass
 class Proposal:
