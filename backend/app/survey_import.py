@@ -598,6 +598,8 @@ def import_from_document(db, station, doc) -> dict:
         have[_key(ref)] = True
         out["elements_added"].append(f"{ref} {it.element_type} at {it.location_m:g}")
     db.commit()
+    from .direction_import import apply_chart_if_present
+    apply_chart_if_present(db, station)               # the RFID layout's tag numbers settle each signal's direction, if uploaded
     out.update(auto_propose(db, station))
     return out
 

@@ -763,6 +763,12 @@ With the Elements on their lines, the borders recorded and the allotment chart l
 
 On the Aler register the proposal gives the same block TIN numbers and extents (222, 217, 221; 218 to the Home signal S29 as the team asked), the same four DN MAIN station TINs 169-172 with the same boundaries, and the same cuts on the COMMON LOOP and UP LOOP. Run over the real tags it passes the TIN checks (demarcation tag at each boundary, colours, block TIN extent).
 
+### Directions from the RFID layout's tag numbers (Dec 2026)
+
+Upload the **RFID layout / chart** in the Inputs tab as an "RFID Tag Allocation Chart" (or press **Read directions** on its row). On an SCR layout the **DN line takes odd tag numbers and the UP line even ones**, and the layout prints each tag's number with its chainage (R-783 261.789), so the tool pairs each tag label with its chainage and reads the direction of the signal or board at that chainage. It sets the direction of signals and boards that have none, puts them on the main line of that direction, and gives register tags that have a number but no direction theirs. A direction already there (entered, or read from the survey) is **kept**, with a warning, because the common loop's tags are odd whichever way they run. The proposed tags and TINs are then added for what gained a line. If the survey is uploaded after the layout, the layout is applied then.
+
+The document must carry the numbers **as text**: a PDF exported from the CAD drawing (the layout PDF in the requirements folder has 58 readable tags) or a DXF. A scanned picture has no text, and the screen says so; the attached scan of V2.0.3 is one.
+
 ### Team decisions of 23 Nov 2026 (rules and data)
 
 - **G tag distance from the LC gate: 550-850 m** (latest TAN RDSO guideline; it depends on train speed and auto-whistling, so 605, 610, 654 m ... are normal). The earlier "minimum 600 m, no maximum" is no longer the default; it can still be set per workspace (Checklist > H2.9).

@@ -153,6 +153,9 @@ async def upload_document(
     elif doc_type == docsvc.SITE_SURVEY:
         from ..survey_import import import_from_document as import_survey
         out.survey_import = schemas.SurveyImportOut(**import_survey(db, station, doc))
+    elif doc_type == docsvc.RFID_ALLOCATION_CHART:
+        from ..direction_import import import_from_document as import_directions
+        out.direction_import = schemas.DirectionImportOut(**import_directions(db, station, doc))
     return out
 
 
@@ -182,6 +185,20 @@ def import_survey_doc(station_id: int, doc_id: int, db: Session = Depends(get_db
         raise HTTPException(422, "Only a Site Survey Report can be read for elements")
     from ..survey_import import import_from_document as import_survey
     return schemas.SurveyImportOut(**import_survey(db, station, doc))
+
+
+@router.post("/{station_id}/documents/{doc_id}/import-directions", response_model=schemas.DirectionImportOut)
+def import_directions_doc(station_id: int, doc_id: int, db: Session = Depends(get_db),
+                          user: models.UserORM = Depends(get_current_user)):
+    """Read a stored RFID layout / chart again: the direction of each signal from the odd / even tag number at its chainage."""
+    station = _station_or_404(station_id, db)
+    _require_uploader(user, station)
+    _require_draft(station)
+    doc = _doc_or_404(station_id, doc_id, db)
+    if doc.doc_type != docsvc.RFID_ALLOCATION_CHART:
+        raise HTTPException(422, "Only the RFID Tag Allocation Chart / layout can be read for directions")
+    from ..direction_import import import_from_document as import_directions
+    return schemas.DirectionImportOut(**import_directions(db, station, doc))
 
 
 @router.get("/{station_id}/documents", response_model=list[schemas.InputDocumentOut])

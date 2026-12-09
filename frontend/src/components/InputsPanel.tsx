@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { DocType, InputDocument, Element, SipImport, SurveyImport } from "../types";
+import type { DocType, InputDocument, Element, SipImport, SurveyImport, DirectionImport } from "../types";
 import { api } from "../api";
 import { useCan } from "../auth/AuthContext";
 import { DxfReviewPanel } from "./DxfReviewPanel";
@@ -34,6 +34,7 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
   const [showHistory, setShowHistory] = useState(false);
   const [sipResult, setSipResult] = useState<SipImport | null>(null);
   const [surveyResult, setSurveyResult] = useState<SurveyImport | null>(null);
+  const [dirResult, setDirResult] = useState<DirectionImport | null>(null);
   const [dxfDocId, setDxfDocId] = useState<number | null>(null);
   const [dxfFile, setDxfFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -73,6 +74,7 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
       setNotes("");
       await showSipResult(doc.sip_import ?? null);
       await showSurveyResult(doc.survey_import ?? null);
+      await showDirResult(doc.direction_import ?? null);
       await reload();
     } catch (err) {
       setError(String(err));
@@ -93,6 +95,21 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
   async function showSurveyResult(r: SurveyImport | null) {
     setSurveyResult(r);
     if (r && (r.elements_added.length || (r.tags_created ?? 0) || (r.tins_created ?? 0))) await onRegistersChanged();
+  }
+
+  /** The RFID layout's tag numbers (odd = DN, even = UP) give each signal's direction. */
+  async function showDirResult(r: DirectionImport | null) {
+    setDirResult(r);
+    if (r && (r.elements_updated.length || (r.tags_created ?? 0) || (r.tins_created ?? 0))) await onRegistersChanged();
+  }
+
+  async function handleReadDirections(d: InputDocument) {
+    setError(null);
+    try {
+      await showDirResult(await api.importDirections(stationId, d.id));
+    } catch (err) {
+      setError(String(err));
+    }
   }
 
   async function handleReadSurvey(d: InputDocument) {
@@ -199,6 +216,26 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
           </div>
         )}
 
+        {dirResult && (
+          <div className={dirResult.read && !dirResult.reason ? "status-banner ok" : "status-banner fail"}>
+            {dirResult.reason ? <>Directions were not read: {dirResult.reason}</> : (
+              <>
+                <strong>Directions read</strong> from {dirResult.tags_read} tag numbers (odd = DN, even = UP).{" "}
+                {dirResult.elements_updated.length === 0
+                  ? "No signal needed a direction."
+                  : `${dirResult.elements_updated.length} signals and boards set: ${dirResult.elements_updated.join("; ")}.`}
+                {(dirResult.tags_created ?? 0) + (dirResult.tins_created ?? 0) > 0 && (
+                  <div><strong>Proposed:</strong> {dirResult.tags_created} tags and {dirResult.tins_created} TINs.</div>
+                )}
+                {dirResult.unmatched.length > 0 && (
+                  <div className="muted small">No tag at the chainage of: {dirResult.unmatched.join(", ")}</div>
+                )}
+                {(dirResult.proposal_warnings ?? []).map((w, i) => <div key={i} className="muted small">⚠ {w}</div>)}
+              </>
+            )}
+            <button className="link-btn" onClick={() => setDirResult(null)}>Dismiss</button>
+          </div>
+        )}
         {surveyResult && (
           <div className={surveyResult.read && !surveyResult.reason ? "status-banner ok" : "status-banner fail"}>
             {surveyResult.reason ? <>The Site Survey was not read into the Elements: {surveyResult.reason}</> : (
@@ -250,6 +287,10 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
                 <td>{d.uploaded_by}<div className="muted small">{d.uploaded_at.slice(0, 16).replace("T", " ")}</div></td>
                 <td><code title={d.sha256}>{d.sha256.slice(0, 10)}…</code></td>
                 <td className="row-actions">
+                  {d.doc_type === "RFID_ALLOCATION_CHART" && canUpload && (
+                    <button className="link-btn" onClick={() => handleReadDirections(d)}
+                      title="Read the tag numbers and chainages in this RFID layout: odd = DN, even = UP gives each signal's direction">Read directions</button>
+                  )}
                   {d.doc_type === "SITE_SURVEY" && canUpload && (
                     <button className="link-btn" onClick={() => handleReadSurvey(d)}
                       title="Add the Elements (signals, points, boards ...) with their chainages that are not yet in the Registers">Fill Registers</button>

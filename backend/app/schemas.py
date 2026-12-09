@@ -564,7 +564,22 @@ class SurveyImportOut(BaseModel):
     proposal_warnings: list[str] = []
 
 
+class DirectionImportOut(BaseModel):
+    """What reading the RFID layout's tag numbers (odd = DN, even = UP) set."""
+    read: bool = False
+    reason: str | None = None
+    tags_read: int = 0
+    elements_updated: list[str] = []
+    tags_updated: int = 0
+    unmatched: list[str] = []
+    warnings: list[str] = []
+    tags_created: int = 0
+    tins_created: int = 0
+    proposal_warnings: list[str] = []
+
+
 class InputDocumentOut(BaseModel):
+    direction_import: DirectionImportOut | None = None
     sip_import: SipImportOut | None = None
     survey_import: SurveyImportOut | None = None
     id: int
