@@ -548,6 +548,7 @@ def import_from_document(db, station, doc) -> dict:
     from .domain import POINTS, default_aspects
     from .station_inference import infer
     from .rf_survey_import import mark_border_tags
+    from .adjustment import adjustments, corrected
     empty = dict(read=False, reason=None, elements_added=[], already_there=[], warnings=[], centre_m=None, rows=0,
                  tags_created=0, tins_created=0, proposal_warnings=[])
     try:
@@ -590,11 +591,21 @@ def import_from_document(db, station, doc) -> dict:
     if inf.drop:
         out["warnings"].append("Beyond the station's borders, so the neighbour's (not added): " + ", ".join(sorted(inf.drop)))
 
+    # an adjustment (A) tag already in the register re-bases the chainage of its line beyond it
+    adj = adjustments(db.query(models.TagORM).filter_by(station_id=station.id).all(), tracks,
+                      "Nominal" if dn_nominal else "Reverse")
+    for a in adj:
+        out["warnings"].append(f"Adjustment tag {a.ref}: what lies beyond it is registered {a.abs2_m - a.abs1_m:+g} m "
+                               f"(ABS-2 less ABS-1) from where the survey's distances put it.")
+
+    def fix(line_id, m):
+        return corrected(adj, line_id, m)[0]
+
     # the lines the SIP made get the extent the survey shows: border signal to border signal, a loop around what is on it
     for line, (lo, hi) in inf.extents.items():
         t = by_line.get(line)
         if t is not None and (t.remarks or "").startswith("Auto-filled from SIP"):
-            t.start_m, t.end_m = float(round(lo)), float(round(hi))
+            t.start_m, t.end_m = float(round(fix(t.id, lo))), float(round(fix(t.id, hi)))
             t.remarks = f"Auto-filled from SIP; start and end taken from the site survey ({line})."
     # ... and the borders its neighbours have on the main lines
     for a in station.adjacent_stations:
@@ -605,7 +616,7 @@ def import_from_document(db, station, doc) -> dict:
             t = next((t for t in tracks if t.id == bd.track_id), None)
             hit = inf.borders.get(((t.line_type or "") if t else "", a.side))
             if hit:
-                bd.border_m, bd.border_tag_ref = float(round(hit[1])), hit[0]
+                bd.border_m, bd.border_tag_ref = float(round(fix(bd.track_id, hit[1]))), hit[0]
                 from_survey = True
         if from_survey:
             a.remarks = a.remarks.replace("The border chainage is provisional (half way to the neighbour): confirm it from the "
@@ -619,6 +630,11 @@ def import_from_document(db, station, doc) -> dict:
     for ref, etype, m, b_end, line, to_line, direction, remark in wanted:
         k = _key(ref)
         wanted_keys.add(k)
+        m, moved = corrected(adj, tid(line), m)
+        if b_end is not None:
+            b_end = fix(tid(to_line), b_end)
+        if moved:
+            remark += f" Corrected location: beyond adjustment tag {', '.join(moved)}."
         fields = dict(element_type=etype, location_m=float(round(m)), b_end_m=float(round(b_end)) if b_end is not None else None,
                       track_id=tid(line), to_track_id=tid(to_line), direction=direction, aspects=default_aspects(etype))
         if line and to_line:

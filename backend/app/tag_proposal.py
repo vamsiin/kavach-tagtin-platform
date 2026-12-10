@@ -7,6 +7,7 @@ What it proposes (each rule is the one the platform already checks):
   N  an approach tag 200 m before each signal's foot tag, unless a tag already lies 150-250 m before it   H2.7
   T  a turnout tag at the centre of each set of points (midpoint of the A-end and B-end, 0.5 m rounds up)  DATA-TURNOUT
   G  a gate tag 600 m before an LC gate, on each main line that passes it                                  H2.9 (550-850 m)
+  N  after an adjustment (A) tag in the register, the next two tags, 75 m apart from its ABS-2 (New-TAN rule)    TAN-3
   N  further tags so that no two consecutive tags on a line and direction are more than 1000 m apart       H2.5
 
 What it does not propose, because the Elements do not say enough: exit (X), dead stop (D), adjacent line (L) and adjustment
@@ -20,6 +21,7 @@ leaves free.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
 APPROACH_M = 200
@@ -74,6 +76,7 @@ def _pools(own: list[int]) -> dict:
 def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | None,
                  neighbours: dict[str, list[int]] | None = None) -> Proposal:
     """station: domain.Station (tracks, dn_direction); elements / tags: the domain objects already in the registers."""
+    from .adjustment import adjustments
     from .domain import expected_line_direction, is_signal_type
     out = Proposal()
     tracks = {t.id: t for t in station.tracks}
@@ -125,6 +128,16 @@ def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | 
         made.append(Proposed("S", _half_up(e.location_m), d, e.track_id, e.id, f"foot tag of {e.element_ref}"))
         if (not board or t == "Stop Board/Buffer Stop") and t != "Shunt Signal":   # a stop board has one (R-794), a shunt none
             signals_for_n.append((e, d))
+    # ---- N: after an adjustment tag, the New-TAN tags: at ABS-2 less (0.5 x section speed + 10) m, then as far again
+    from .rules.engine import _params
+    tan = _params("tan_after_a", None)
+    reach, need = 0.5 * tan["max_speed_kmph"] + 10, int(tan["normal_tags"])
+    for a in adjustments(existing, station.tracks, dn):
+        sg = 1 if a.direction == "Nominal" else -1
+        for k in range(1, need + 1):
+            m = _half_up(a.abs2_m + sg * reach * k)
+            if not taken("N", m, a.track_id, 5):
+                made.append(Proposed("N", m, a.direction, a.track_id, None, f"tag {k} after adjustment tag {a.ref}"))
     # ---- N: approach tags 200 m before the signal's foot tag
     for e, d in signals_for_n:
         sg = 1 if d == "Nominal" else -1
@@ -207,6 +220,8 @@ def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | 
         return (0, p.track_id, -p.location_m if lt.startswith("UP") else p.location_m)
     made.sort(key=order)
     used = {t.tag_number for t in existing if t.tag_number is not None}
+    # a tag entered by hand may carry its number only in its ID ("R-862")
+    used |= {int(m.group(1)) for t in existing for m in [re.match(r"^R-?(\d+)", (t.tag_ref or "").strip(), re.I)] if m}
     free = sorted(n for n in (free_numbers or []) if n not in used)
     if free_numbers is None:
         out.warnings.append("No allotment chart is loaded for this station, so the tags are not numbered: give each its R- "
