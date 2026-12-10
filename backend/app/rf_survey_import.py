@@ -12,7 +12,7 @@ From a border point this works out, for the station:
   * and the communication at it: a train running up to the border from outside enters this station's KAVACH (COMM. ENTRY), one
     running out of the station leaves it (COMM. EXIT); on the DN line (running to higher km on SCR) that is ENTRY at the lower-km
     border and EXIT at the higher-km one, the other way round on the UP line.
-Towers, RSSI readings and the borders the survey does not mark are left as they are.
+It also adds the towers and their RSSI readings; borders the survey does not mark are left as they are.
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ class Section:
     rows: list[Row] = field(default_factory=list)
 
 
-_ROW = re.compile(r"^\s*(?:\d{1,3}\s+)?(?P<label>\S.*?)\s+(?P<rssi>-?\d{1,3}(?:\.\d+)?)\b(?P<rest>.*)$")
+_ROW = re.compile(r"^\s*(?:\d{1,3}\s+)?(?P<label>\S.*?)\s+(?P<rssi>-?\d{1,3}(?:\.\d+)?)\b(?!\s*/)(?P<rest>.*)$")
 _MAST = re.compile(r"(\d{3})\s*/\s*(\d{1,2})")
 _SIG = re.compile(r"\bS\s?\d+[A-Za-z0-9/]*")
 
@@ -231,42 +231,82 @@ def import_from_document(db, station, doc) -> dict:
         out["warnings"].append("No row marked BORDER POINT was found near this station in the survey.")
     _towers(db, station, doc, sections, out)
     db.commit()
+    out["border_tags"] += mark_border_tags(db, station)
     return out
 
 
+AUTO_TOWER = "From the RF field survey"
+_TOWER_ROW = re.compile(r"^TOWER\b", re.I)
+
+
+def _sound(name: str) -> str:
+    """A station name without vowels and "h", so that the report's spellings agree with the register's
+    (Pembarti = "PAMBERTHI" = "PAMBARTI")."""
+    return re.sub(r"[^a-z]|[aeiouh]", "", (name or "").lower())
+
+
+def _title(section: str) -> str:
+    return re.sub(r"^(GS?T)\s+", "", section.strip(), flags=re.I)
+
+
+def is_ib_section(section: str) -> bool:
+    """Whether a section is measured from an intermediate block hut's tower: "IB-PAMBERTHI", "WANGAPALLI IB",
+    "ALER-PAMBARTI (IB- ALER)". In "PAMBERTHI-ALER IB" the IB is where the measuring goes to, not the tower."""
+    t = _title(section).upper()
+    return bool(re.search(r"\(\s*IB\b", t) or re.match(r"IB\b", t) or re.search(r"\bIB\b", t.split("-")[0]))
+
+
 def _towers(db, station, doc, sections: list[Section], out: dict) -> None:
-    """The Stationary KAVACH towers and the RSSI readings of the survey: the station's own tower from its sections ("GT ALER-..."),
-    each neighbour's from the section that starts with its name or ends "-ALER IB". A tower's chainage is the first mast
-    measured in its section (the report gives only its latitude / longitude, kept in the remarks)."""
+    """The Stationary KAVACH towers and the RSSI readings of the survey. A section "A-B" is measured from A's tower: the
+    station's own ("ALER-..."), a neighbour station's ("PAMBERTHI-..."), or that of the IB between them. A tower stands at
+    the mast its "Tower 267/14" row names, else at the first mast measured from it. What an earlier reading added is
+    replaced; towers and readings a person entered are left alone."""
     from . import models
     centre = station.centre_line_m
     name = (station.name or "").strip()
-    own = re.compile(r"^(?:GS?T\s+)?" + re.escape(name) + r"(?![A-Za-z])", re.I)
+    own = re.compile(r"^" + re.escape(name) + r"(?![A-Za-z])", re.I)
+    mine = [s for s in sections if own.match(_title(s.name)) and not is_ib_section(s.name)]
     groups: list[tuple[str, str, list[Section]]] = []                  # (tower ref, owner, sections)
-    mine = [s for s in sections if own.match(s.name)]
     if mine:
         groups.append((f"T-{name.upper()}", "", mine))
     for a in station.adjacent_stations:
-        stem = re.sub(r"[^a-z]", "", a.name.lower())[:5]
-        theirs = [s for s in sections if s not in mine and re.sub(r"[^a-z]", "", s.name.lower().removeprefix("gt ").removeprefix("gst "))
-                  .startswith(stem)]
-        if theirs:
-            groups.append((f"T-{a.short_code or a.name.upper()[:4]}", a.name, theirs))
-    have = {t.tower_ref for t in db.query(models.TowerORM).filter_by(station_id=station.id).all()}
+        sound = _sound(a.name)
+        if len(sound) < 3:
+            sound = a.name.lower()
+        code = a.short_code or a.name.upper()[:4]
+        others = [s for s in sections if s not in mine]
+        ib = [s for s in others if is_ib_section(s.name) and sound in _sound(s.name)]
+        its = [s for s in others if not is_ib_section(s.name) and _sound(_title(s.name)).startswith(sound)]
+        if ib:
+            groups.append((f"T-{code}-IB", f"{a.name} IB", ib))
+        if its:
+            groups.append((f"T-{code}", a.name, its))
+
+    docs = [d.id for d in db.query(models.InputDocumentORM).filter_by(station_id=station.id, doc_type=doc.doc_type).all()]
+    for r in db.query(models.RssiReadingORM).filter_by(station_id=station.id).all():
+        if r.source_document_id in docs:
+            db.delete(r)
+    db.flush()
+    have = {t.tower_ref: t for t in db.query(models.TowerORM).filter_by(station_id=station.id).all()}
     seen = {(r.tower_ref, round(r.location_m), r.rssi_dbm) for r in db.query(models.RssiReadingORM).filter_by(station_id=station.id).all()}
+    wanted = set()
     for ref, owner, secs in groups:
         rows = [r for s in secs for r in s.rows if r.chainage_m is not None and r.rssi is not None
                 and abs(r.chainage_m - centre) <= 12000 and -130 <= r.rssi < 0]
         if not rows:
             continue
-        first = next((r for r in secs[0].rows if r.chainage_m is not None), rows[0])
-        if ref not in have:
-            have.add(ref)
-            db.add(models.TowerORM(station_id=station.id, tower_ref=ref, location_m=float(round(first.chainage_m)), owner=owner,
-                                   height_m=38.0 if not owner else None, source_document_id=doc.id,
-                                   remarks=f"From the RF field survey {doc.original_filename} ({secs[0].name}); chainage is the first "
-                                           f"mast measured from it."))
+        named = next((r for s in secs for r in s.rows if _TOWER_ROW.match(r.label) and _MAST.search(r.label)), None)
+        at = named or next((r for r in secs[0].rows if r.chainage_m is not None), rows[0])
+        how = f"the mast the report gives for the tower ({at.label})" if named else "the first mast measured from it"
+        remark = f"{AUTO_TOWER} {doc.original_filename} ({secs[0].name}); chainage is {how}."
+        wanted.add(ref)
+        t = have.get(ref)
+        if t is None:
+            db.add(models.TowerORM(station_id=station.id, tower_ref=ref, location_m=float(round(at.chainage_m)), owner=owner or None,
+                                   height_m=38.0 if not owner else None, source_document_id=doc.id, remarks=remark))
             out["towers_added"].append(ref)
+        elif (t.remarks or "").startswith(AUTO_TOWER):
+            t.location_m, t.owner, t.source_document_id, t.remarks = float(round(at.chainage_m)), owner or None, doc.id, remark
         for r in rows:
             key = (ref, round(r.chainage_m), r.rssi)
             if key not in seen:
@@ -274,3 +314,35 @@ def _towers(db, station, doc, sections: list[Section], out: dict) -> None:
                 db.add(models.RssiReadingORM(station_id=station.id, tower_ref=ref, location_m=float(round(r.chainage_m)),
                                              rssi_dbm=r.rssi, source_document_id=doc.id, remarks=r.label))
                 out["readings_added"] += 1
+    used = {r.tower_ref for r in db.query(models.RssiReadingORM).filter_by(station_id=station.id).all()
+            if r.source_document_id not in docs}
+    for ref, t in have.items():                    # e.g. a tower an earlier reading named differently
+        if ref not in wanted and ref not in used and (t.remarks or "").startswith(AUTO_TOWER):
+            db.delete(t)
+
+
+def mark_border_tags(db, station) -> list[str]:
+    """Mark the foot tag of every border signal as a border tag. The report marks BORDER POINT on some lines only; the
+    other borders stand at their signals, which the Site Survey gives. Returns the tags newly marked."""
+    from . import models
+    elements = {_key(e.element_ref): e for e in db.query(models.ElementORM).filter_by(station_id=station.id).all()}
+    tags = db.query(models.TagORM).filter_by(station_id=station.id).all()
+    dn = getattr(station, "dn_direction", None) or "Nominal"
+    tracks = {t.id: t for t in station.tracks}
+    marked = []
+    for a in station.adjacent_stations:
+        for b in a.borders:
+            el = elements.get(_key(b.border_tag_ref))
+            if el is None or b.border_m is None or "Signal" not in (el.element_type or "") or abs(el.location_m - b.border_m) > 1:
+                continue
+            tag = next((t for t in tags if t.linked_element_id == el.id and t.tag_type == "S"), None)
+            if tag is None or tag.is_border_tag:
+                continue
+            lt = (tracks[b.track_id].line_type if b.track_id in tracks else "") or b.line_label
+            kind, _ = comm_for(lt, a.side, dn)
+            tag.is_border_tag = True
+            tag.remarks = ((tag.remarks or "").rstrip() + f" Border tag with {a.name} (border signal {el.element_ref}). "
+                           f"{station.name}: COMM. {kind}.").strip()
+            marked.append(tag.tag_ref)
+    db.commit()
+    return marked

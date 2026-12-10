@@ -547,6 +547,7 @@ def import_from_document(db, station, doc) -> dict:
     from .documents import service as docsvc
     from .domain import POINTS, default_aspects
     from .station_inference import infer
+    from .rf_survey_import import mark_border_tags
     empty = dict(read=False, reason=None, elements_added=[], already_there=[], warnings=[], centre_m=None, rows=0,
                  tags_created=0, tins_created=0, proposal_warnings=[])
     try:
@@ -599,11 +600,16 @@ def import_from_document(db, station, doc) -> dict:
     for a in station.adjacent_stations:
         if not (a.remarks or "").startswith("Auto-filled from SIP"):
             continue
+        from_survey = False
         for bd in a.borders:
             t = next((t for t in tracks if t.id == bd.track_id), None)
             hit = inf.borders.get(((t.line_type or "") if t else "", a.side))
             if hit:
                 bd.border_m, bd.border_tag_ref = float(round(hit[1])), hit[0]
+                from_survey = True
+        if from_survey:
+            a.remarks = a.remarks.replace("The border chainage is provisional (half way to the neighbour): confirm it from the "
+                                          "RFID layout.", "Border chainages are from the site survey (the border signals).")
 
     def tid(line):
         return by_line[line].id if line in by_line else None
@@ -615,6 +621,8 @@ def import_from_document(db, station, doc) -> dict:
         wanted_keys.add(k)
         fields = dict(element_type=etype, location_m=float(round(m)), b_end_m=float(round(b_end)) if b_end is not None else None,
                       track_id=tid(line), to_track_id=tid(to_line), direction=direction, aspects=default_aspects(etype))
+        if line and to_line:
+            remark = remark.replace(", and give the line it stands on and the line it leads to", "")
         text = f"{note}. {remark} Worked out from the survey's distances (station centre {centre:g} m).".replace("  ", " ")
         if k in have:
             ex = have[k]
@@ -646,6 +654,7 @@ def import_from_document(db, station, doc) -> dict:
     db.commit()
     _provisional_circuits(db, station, centre)
     out.update(auto_propose(db, station))
+    mark_border_tags(db, station)
     return out
 
 

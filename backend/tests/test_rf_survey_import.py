@@ -9,7 +9,7 @@ from test_sip_import import ALER_ITEMS, _dxf, _station
 from test_survey_import import _csv
 from _aler_survey_rows import ALER_SURVEY_ROWS
 
-from app.rf_survey_import import border_points, comm_for, parse_report
+from app.rf_survey_import import _sound, border_points, comm_for, is_ib_section, parse_report
 
 REPORT = """Section GT ALER-KHAZIPET
 TOWER LOCATION 17.645769,79.049853
@@ -93,3 +93,18 @@ def test_borders_border_tags_and_communication_from_the_survey(client, users):
     assert sorted(d["border_tags"]) == ["R-775", "R-903"]
     again = client.post(f"/stations/{sid}/documents/{r.json()['id']}/import-borders", headers=des).json()
     assert again["read"] and again["borders_found"] == 2
+
+
+def test_a_section_belongs_to_the_tower_it_is_measured_from():
+    ib = ["GT WANGAPALLI IB", "GT ALER-PAMBARTI (IB- ALER)", "GT IB-PAMBERTHI 17.681095,79.1032266"]
+    assert all(is_ib_section(s) for s in ib)
+    assert not any(is_ib_section(s) for s in ["GT ALER-KHAZIPET", "GT PAMBERTHI-ALER IB", "GT PAMBERTI-JHANGAM"])
+    assert _sound("Pembarti") == _sound("PAMBERTHI") == _sound("PAMBARTI")      # the report's spellings
+
+
+def test_a_tower_rows_mast_is_not_taken_for_its_reading():
+    row = parse_report("""Section GT ALER-PAMBARTI
+  Tower 267/14 -39   17.668516,71.086358
+1 267/8 -30.7
+""")[0].rows[0]
+    assert (row.label, row.rssi, row.chainage_m) == ("Tower 267/14", -39.0, 267350)
