@@ -75,6 +75,8 @@ def test_borders_border_tags_and_communication_from_the_survey(client, users):
         assert client.post(f"/stations/{sid}/tags", json={"tag_ref": "R-775" if ref == "S1D" else "R-903", "tag_type": "S",
                            "location_m": els[ref]["location_m"], "linked_element_id": els[ref]["id"],
                            "track_id": els[ref]["track_id"], "direction": "Nominal"}, headers=des).status_code == 200
+    was = next(b for a in client.get(f"/stations/{sid}/adjacent-stations", headers=des).json() if a["short_code"] == "PBP"
+               for b in a["borders"] if b["line_label"] == "UP line")["border_m"]
     r = _upload(client, des, sid, "RSSI_REPORT", "rf.pdf", _report_pdf(REPORT))
     d = r.json()["rf_survey_import"]
     assert r.status_code == 200 and d["read"] and d["borders_found"] == 2, d                # the IB section's border is not ours
@@ -84,7 +86,7 @@ def test_borders_border_tags_and_communication_from_the_survey(client, users):
     up_hi = next(b for b in adj["PBP"]["borders"] if b["line_label"] == "UP line")
     assert (dn_hi["border_m"], dn_hi["border_tag_ref"]) == (265279, "S7D")                 # snapped to the border signal
     assert (dn_lo["border_m"], dn_lo["border_tag_ref"]) == (259740, "S1D")
-    assert up_hi["border_m"] == 262750 + 8830 / 2                                           # a border the survey does not mark: as it was
+    assert up_hi["border_m"] == was                                                        # a border the report does not mark: as it was
     tags = {t["tag_ref"]: t for t in client.get(f"/stations/{sid}/tags", headers=des).json()}
     assert tags["R-775"]["is_border_tag"] and tags["R-903"]["is_border_tag"]
     assert "COMM. ENTRY" in tags["R-775"]["remarks"] and "COMM. EXIT" in tags["R-903"]["remarks"]

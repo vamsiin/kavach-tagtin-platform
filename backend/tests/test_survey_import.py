@@ -109,7 +109,7 @@ def test_sip_then_survey_fills_elements_lines_tags_and_tins(client, users):
     line = lambda ref: tracks.get(els[ref]["track_id"])
     assert (line("S1"), els["S1"]["direction"]) == ("DN MAIN", "Down") and (line("S29"), els["S29"]["direction"]) == ("UP MAIN", "Up")
     assert line("S28") == "UP MAIN" and line("S27") == "UP LOOP" and line("SB-LOOP") == "UP LOOP"     # the loop line's stop board
-    assert line("S3") == "DN MAIN" and els["P12"]["track_id"] is None                                  # points: not in the survey
+    assert line("S3") == "DN MAIN" and line("P12") == "DN MAIN"                                           # points get their line
     assert els["S25"]["element_type"] == "Advanced Starter Signal" and line("S25") == "UP MAIN"
     tags = client.get(f"/stations/{sid}/tags", headers=des).json()
     tins = client.get(f"/stations/{sid}/tins", headers=des).json()

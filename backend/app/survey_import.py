@@ -157,6 +157,7 @@ class SurveyData:
     items: list[Item] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     rows: int = 0
+    edges: list = field(default_factory=list)
 
 
 def _clean_edges(rows):
@@ -365,6 +366,7 @@ def build_items(rows: list[tuple[str, str, float]], centre_m: float, dn_nominal:
     pos, warnings, run = solve_with_directions(rows, centre_m, dn_nominal)
     data.warnings += warnings
     edges = _clean_edges(rows)
+    data.edges = edges + [(canon(a), canon(b), d) for a, b, d in rows if canon(b).startswith("KL")]   # KL n: a siding's points
     deg: dict[str, int] = {}
     for a, b, _ in edges:
         deg[a] = deg.get(a, 0) + 1
@@ -381,6 +383,15 @@ def build_items(rows: list[tuple[str, str, float]], centre_m: float, dn_nominal:
         for a, b, d in edges:
             if d > 500 and _is_signal(a) and _is_signal(b) and run.get(a) and not run.get(b):
                 run[b] = run[a]
+
+    for a, b, d in edges:
+        pair = (a, b)
+        if d <= 1500 or not all(x in pos for x in pair):
+            continue
+        dist = next((x for x in pair if re.match(r"^S\d+D$", x)), None)
+        sig = next((x for x in pair if re.match(r"^S\d+$", x)), None)
+        if dist and sig and not any(m in names for m in (f"{sig}D", f"{sig}ID")):
+            pos[dist] = pos[sig] + (d if pos[sig] > centre_m else -d)
 
     def inside(m: float) -> bool:
         return (lo_m is None or m >= lo_m) and (hi_m is None or m <= hi_m)
@@ -525,26 +536,17 @@ def centre_for(db, station) -> float | None:
     return None
 
 
-def _line_for(tracks, it, dn_nominal: bool):
-    """(track id, direction) for a signal whose running direction the survey shows: the main line of that direction; a loop
-    starter or stop board (its stop board is the loop line's) goes on the loop line of that direction."""
-    if it.direction not in ("Nominal", "Reverse"):
-        return None, None
-    is_dn = (it.direction == "Nominal") == dn_nominal
-    side = "DN" if is_dn else "UP"
-    by = {(t.line_type or ""): t for t in tracks}
-    t = None
-    if it.line == "LOOP":
-        t = by.get(f"{side} LOOP") or by.get("COMMON LOOP")
-    if t is None:
-        t = by.get(f"{side} MAIN")
-    return (t.id if t is not None else None), ("Down" if is_dn else "Up")
+AUTO = "Auto-filled from the Site Survey"
 
 
 def import_from_document(db, station, doc) -> dict:
-    """Read the stored survey and add the Elements that are missing. Never raises."""
+    """Read the stored survey and fill the Elements (with their lines, directions and types), the lines' extents, the borders
+    and provisional track circuits. Rows the survey filled before are brought up to date; rows a person entered are never
+    touched. Never raises."""
     from . import models
     from .documents import service as docsvc
+    from .domain import POINTS, default_aspects
+    from .station_inference import infer
     empty = dict(read=False, reason=None, elements_added=[], already_there=[], warnings=[], centre_m=None, rows=0,
                  tags_created=0, tins_created=0, proposal_warnings=[])
     try:
@@ -558,50 +560,128 @@ def import_from_document(db, station, doc) -> dict:
         return {**empty, "read": True, "rows": len(rows),
                 "reason": "The station centre is not known yet: upload the SIP (it carries Km.262.75 / CH:0.00m) or enter the "
                           "station centre line, then press Fill Registers on the survey."}
-    tracks = station.tracks
-    lo = min((t.start_m for t in tracks), default=None)
-    hi = max((t.end_m for t in tracks), default=None)
+    dn_nominal = (getattr(station, "dn_direction", None) or "Nominal") == "Nominal"
+    tracks = list(station.tracks)
+    by_line = {(t.line_type or ""): t for t in tracks}
     try:
-        data = build_items(rows, centre, (getattr(station, "dn_direction", None) or "Nominal") == "Nominal", lo, hi)
+        data = build_items(rows, centre, dn_nominal, None, None)
+        inf = infer(data.items, data.edges, centre, dn_nominal, {l for l in by_line if "LOOP" in l})
     except Exception as ex:
         return {**empty, "reason": f"The survey could not be worked out ({type(ex).__name__}: {ex})."}
-    dn_nominal = (getattr(station, "dn_direction", None) or "Nominal") == "Nominal"
-    have = {_key(e.element_ref): e for e in db.query(models.ElementORM).filter_by(station_id=station.id).all()}
-    out = dict(read=True, reason=None, elements_added=[], already_there=[], warnings=list(data.warnings), centre_m=centre,
-               rows=data.rows, tags_created=0, tins_created=0, proposal_warnings=[])
-    note = f"Auto-filled from the Site Survey {doc.original_filename} (revision {doc.revision})"
+    out = dict(read=True, reason=None, elements_added=[], already_there=[], warnings=[w for w in data.warnings
+               if not w.startswith("Far from")], centre_m=centre, rows=data.rows, tags_created=0, tins_created=0,
+               proposal_warnings=[])
+    note = f"{AUTO} {doc.original_filename} (revision {doc.revision})"
+
+    # what the survey calls for: [(ref, type, chainage, b_end, line, to_line, direction, remark)]
+    wanted = []
     for it in data.items:
-        ref = _display(it.ref)
-        if _key(ref) in have:
-            out["already_there"].append(ref)
-            ex = have[_key(ref)]
-            # an element this survey added before the lines existed: give it its line now (only a blank one)
-            if (getattr(ex, "remarks", None) or "").startswith("Auto-filled from the Site Survey"):
-                tid, dirn = _line_for(tracks, it, dn_nominal)
-                if tid is not None and ex.track_id is None:
-                    ex.track_id = tid
-                    ex.direction = ex.direction or dirn
-                guesses = ("Main Home without Junction Route Indicator", "Various types of Starter Signals", "Advanced Starter Signal")
-                if ex.element_type in guesses and it.element_type in guesses and ex.element_type != it.element_type:
-                    ex.element_type = it.element_type                # the survey's own earlier guess, read better now
+        if it.ref in inf.drop:
             continue
-        tid, dirn = _line_for(tracks, it, dn_nominal)
-        assumed = (" Its direction and line are taken from the way the survey measures from it (the main line of that "
-                   "direction; the loop line for a loop starter or stop board): confirm them." if tid is not None else
-                   " The line it stands on is not in the survey: assign it.")
-        db.add(models.ElementORM(
-            station_id=station.id, element_ref=ref, element_type=it.element_type, location_m=float(it.location_m),
-            b_end_m=float(it.b_end_m) if it.b_end_m is not None else None, source_document_id=doc.id,
-            track_id=tid, direction=dirn,
-            remarks=f"{note}. {it.note}{assumed} Chainage worked out from the distances, from the station centre "
-                    f"{centre:g} m.".replace("  ", " ")))
-        have[_key(ref)] = True
-        out["elements_added"].append(f"{ref} {it.element_type} at {it.location_m:g}")
+        pl = inf.places[it.ref]
+        etype = pl.element_type or it.element_type
+        wanted.append((_display(it.ref), etype, it.location_m, it.b_end_m, pl.line, pl.to_line, pl.direction, it.note))
+        if etype.startswith("Main Home") and abs(it.location_m - centre) < 3000:
+            wanted.append((f"{it.ref}A", "Calling-on Signal", it.location_m, None, pl.line, None, pl.direction,
+                           "The calling-on signal of this Home (assumed from practice: a survey does not list it): confirm."))
+    for ref, m, line in inf.extra:
+        wanted.append((ref, POINTS, m, None, line, None, None, "A siding's points (the table writes them as KL n)."))
+    if inf.drop:
+        out["warnings"].append("Beyond the station's borders, so the neighbour's (not added): " + ", ".join(sorted(inf.drop)))
+
+    # the lines the SIP made get the extent the survey shows: border signal to border signal, a loop around what is on it
+    for line, (lo, hi) in inf.extents.items():
+        t = by_line.get(line)
+        if t is not None and (t.remarks or "").startswith("Auto-filled from SIP"):
+            t.start_m, t.end_m = float(round(lo)), float(round(hi))
+            t.remarks = f"Auto-filled from SIP; start and end taken from the site survey ({line})."
+    # ... and the borders its neighbours have on the main lines
+    for a in station.adjacent_stations:
+        if not (a.remarks or "").startswith("Auto-filled from SIP"):
+            continue
+        for bd in a.borders:
+            t = next((t for t in tracks if t.id == bd.track_id), None)
+            hit = inf.borders.get(((t.line_type or "") if t else "", a.side))
+            if hit:
+                bd.border_m, bd.border_tag_ref = float(round(hit[1])), hit[0]
+
+    def tid(line):
+        return by_line[line].id if line in by_line else None
+
+    have = {_key(e.element_ref): e for e in db.query(models.ElementORM).filter_by(station_id=station.id).all()}
+    wanted_keys = set()
+    for ref, etype, m, b_end, line, to_line, direction, remark in wanted:
+        k = _key(ref)
+        wanted_keys.add(k)
+        fields = dict(element_type=etype, location_m=float(round(m)), b_end_m=float(round(b_end)) if b_end is not None else None,
+                      track_id=tid(line), to_track_id=tid(to_line), direction=direction, aspects=default_aspects(etype))
+        text = f"{note}. {remark} Worked out from the survey's distances (station centre {centre:g} m).".replace("  ", " ")
+        if k in have:
+            ex = have[k]
+            out["already_there"].append(ref)
+            if (ex.remarks or "").startswith(AUTO):                # filled by an earlier reading: bring it up to date
+                for f, v in fields.items():
+                    setattr(ex, f, v)
+                ex.remarks = text
+            continue
+        row = models.ElementORM(station_id=station.id, element_ref=ref, source_document_id=doc.id, remarks=text, **fields)
+        db.add(row)
+        have[k] = row
+        out["elements_added"].append(f"{ref} {etype} at {fields['location_m']:g}")
+    db.flush()
+    # rows an earlier reading added that this one no longer calls for (e.g. the neighbour's signals)
+    tagged = {t.linked_element_id for t in db.query(models.TagORM).filter_by(station_id=station.id).all()
+              if not (t.remarks or "").startswith("Proposed by")}
+    # the tags and TINs proposed before were worked out from the old rows: they are proposed afresh below
+    for t in db.query(models.TagORM).filter_by(station_id=station.id).all():
+        if (t.remarks or "").startswith("Proposed by the tag rules"):
+            db.delete(t)
+    for t in db.query(models.TINORM).filter_by(station_id=station.id).all():
+        if (t.remarks or "").startswith("Proposed by the TIN rules"):
+            db.delete(t)
+    db.flush()
+    for k, e in list(have.items()):
+        if k not in wanted_keys and (e.remarks or "").startswith(AUTO) and e.id not in tagged:
+            db.delete(e)
     db.commit()
-    from .direction_import import apply_chart_if_present
-    apply_chart_if_present(db, station)               # the RFID layout's tag numbers settle each signal's direction, if uploaded
+    _provisional_circuits(db, station, centre)
     out.update(auto_propose(db, station))
     return out
+
+
+def _provisional_circuits(db, station, centre: float) -> None:
+    """Track circuits on the drawing: each home signal's (1AT, 29AT) and each berthing circuit (DMT, UMT, ULT, CLT) divided
+    in three between the innermost points ends on its line -- provisional, by the team's method. Only names not there yet."""
+    from . import models
+    from .domain import POINTS
+    from .track_circuits import BERTHING_PREFIX, home_signal_circuits, split_berthing_circuit
+    try:
+        db.refresh(station)
+        els = [e.to_domain() for e in db.query(models.ElementORM).filter_by(station_id=station.id).all()]
+        d = station.to_domain()
+        wanted = home_signal_circuits(d, [e for e in els if abs(e.location_m - centre) < 3000])
+        for t in station.tracks:
+            prefix = BERTHING_PREFIX.get(t.line_type or "")
+            if not prefix:
+                continue
+            ends = []
+            for e in els:
+                if e.element_type == POINTS and e.to_track_id is not None and e.b_end_m is not None:
+                    if e.track_id == t.id:
+                        ends.append(e.location_m)
+                    if e.to_track_id == t.id:
+                        ends.append(e.b_end_m)
+            below, above = [x for x in ends if x < centre], [x for x in ends if x > centre]
+            if below and above:
+                wanted += split_berthing_circuit(prefix, t.id, max(below), min(above))
+        have = {a.label.upper() for a in station.annotations if a.kind == "Track circuit"}
+        for w in wanted:
+            if w["label"].upper() not in have:
+                have.add(w["label"].upper())
+                db.add(models.AnnotationORM(station_id=station.id, kind="Track circuit", **w))
+        db.commit()
+    except Exception:
+        db.rollback()
 
 
 def auto_propose(db, station) -> dict:

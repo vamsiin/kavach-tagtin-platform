@@ -144,7 +144,8 @@ def import_from_document(db, station, doc) -> dict:
     """Read the stored RF survey and update the station's borders and border tags. Never raises."""
     from . import models
     from .documents import service as docsvc
-    out = dict(read=False, reason=None, borders_found=0, borders_updated=[], border_tags=[], communication=[], warnings=[])
+    out = dict(read=False, reason=None, borders_found=0, borders_updated=[], border_tags=[], communication=[], warnings=[],
+               towers_added=[], readings_added=0)
     ext = docsvc.file_extension(doc.original_filename)
     try:
         if ext != ".pdf":
@@ -228,5 +229,48 @@ def import_from_document(db, station, doc) -> dict:
                                    f"marked; the Tags register has none there yet.")
     if not mine:
         out["warnings"].append("No row marked BORDER POINT was found near this station in the survey.")
+    _towers(db, station, doc, sections, out)
     db.commit()
     return out
+
+
+def _towers(db, station, doc, sections: list[Section], out: dict) -> None:
+    """The Stationary KAVACH towers and the RSSI readings of the survey: the station's own tower from its sections ("GT ALER-..."),
+    each neighbour's from the section that starts with its name or ends "-ALER IB". A tower's chainage is the first mast
+    measured in its section (the report gives only its latitude / longitude, kept in the remarks)."""
+    from . import models
+    centre = station.centre_line_m
+    name = (station.name or "").strip()
+    own = re.compile(r"^(?:GS?T\s+)?" + re.escape(name) + r"(?![A-Za-z])", re.I)
+    groups: list[tuple[str, str, list[Section]]] = []                  # (tower ref, owner, sections)
+    mine = [s for s in sections if own.match(s.name)]
+    if mine:
+        groups.append((f"T-{name.upper()}", "", mine))
+    for a in station.adjacent_stations:
+        stem = re.sub(r"[^a-z]", "", a.name.lower())[:5]
+        theirs = [s for s in sections if s not in mine and re.sub(r"[^a-z]", "", s.name.lower().removeprefix("gt ").removeprefix("gst "))
+                  .startswith(stem)]
+        if theirs:
+            groups.append((f"T-{a.short_code or a.name.upper()[:4]}", a.name, theirs))
+    have = {t.tower_ref for t in db.query(models.TowerORM).filter_by(station_id=station.id).all()}
+    seen = {(r.tower_ref, round(r.location_m), r.rssi_dbm) for r in db.query(models.RssiReadingORM).filter_by(station_id=station.id).all()}
+    for ref, owner, secs in groups:
+        rows = [r for s in secs for r in s.rows if r.chainage_m is not None and r.rssi is not None
+                and abs(r.chainage_m - centre) <= 12000 and -130 <= r.rssi < 0]
+        if not rows:
+            continue
+        first = next((r for r in secs[0].rows if r.chainage_m is not None), rows[0])
+        if ref not in have:
+            have.add(ref)
+            db.add(models.TowerORM(station_id=station.id, tower_ref=ref, location_m=float(round(first.chainage_m)), owner=owner,
+                                   height_m=38.0 if not owner else None, source_document_id=doc.id,
+                                   remarks=f"From the RF field survey {doc.original_filename} ({secs[0].name}); chainage is the first "
+                                           f"mast measured from it."))
+            out["towers_added"].append(ref)
+        for r in rows:
+            key = (ref, round(r.chainage_m), r.rssi)
+            if key not in seen:
+                seen.add(key)
+                db.add(models.RssiReadingORM(station_id=station.id, tower_ref=ref, location_m=float(round(r.chainage_m)),
+                                             rssi_dbm=r.rssi, source_document_id=doc.id, remarks=r.label))
+                out["readings_added"] += 1

@@ -41,11 +41,6 @@ export function TagsPanel({ tags, elements, tracks, nextFree, dnDirection, onAdd
     { key: "direction", label: "Direction", render: (t) => t.direction ? directionLabel(t.direction, dnDirection) : "—" },
     { key: "linked_element_id", label: "Placed for",
       render: (t) => elements.find((e) => e.id === t.linked_element_id)?.element_ref ?? "—" },
-    { key: "pair_group_id", label: "Paired with",
-      render: (t) => {
-        const p = partnersOf(t, tags);
-        return p.length ? `${p.map((x) => x.tag_ref).join(", ")}${t.is_duplicate ? " (this is the duplicate)" : ""}` : "—";
-      } },
     { key: "legend_shape", label: "Legend" },
     { key: "is_border_tag", label: "Border", render: (t) => t.is_border_tag ? "Yes" : "—" },
   ];

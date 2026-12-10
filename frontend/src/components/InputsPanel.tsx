@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { DocType, InputDocument, Element, SipImport, SurveyImport, DirectionImport, RfSurveyImport } from "../types";
+import type { DocType, InputDocument, Element, SipImport, SurveyImport, RfSurveyImport } from "../types";
 import { api } from "../api";
 import { useCan } from "../auth/AuthContext";
 import { DxfReviewPanel } from "./DxfReviewPanel";
@@ -34,7 +34,6 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
   const [showHistory, setShowHistory] = useState(false);
   const [sipResult, setSipResult] = useState<SipImport | null>(null);
   const [surveyResult, setSurveyResult] = useState<SurveyImport | null>(null);
-  const [dirResult, setDirResult] = useState<DirectionImport | null>(null);
   const [rfResult, setRfResult] = useState<RfSurveyImport | null>(null);
   const [dxfDocId, setDxfDocId] = useState<number | null>(null);
   const [dxfFile, setDxfFile] = useState<File | null>(null);
@@ -75,7 +74,6 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
       setNotes("");
       await showSipResult(doc.sip_import ?? null);
       await showSurveyResult(doc.survey_import ?? null);
-      await showDirResult(doc.direction_import ?? null);
       await showRfResult(doc.rf_survey_import ?? null);
       await reload();
     } catch (err) {
@@ -99,12 +97,6 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
     if (r && (r.elements_added.length || (r.tags_created ?? 0) || (r.tins_created ?? 0))) await onRegistersChanged();
   }
 
-  /** The RFID layout's tag numbers (odd = DN, even = UP) give each signal's direction. */
-  async function showDirResult(r: DirectionImport | null) {
-    setDirResult(r);
-    if (r && (r.elements_updated.length || (r.tags_created ?? 0) || (r.tins_created ?? 0))) await onRegistersChanged();
-  }
-
   /** The RF field survey (RSSI survey and tower plan): its BORDER POINT rows give the borders and the border tags. */
   async function showRfResult(r: RfSurveyImport | null) {
     setRfResult(r);
@@ -115,15 +107,6 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
     setError(null);
     try {
       await showRfResult(await api.importBorders(stationId, d.id));
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function handleReadDirections(d: InputDocument) {
-    setError(null);
-    try {
-      await showDirResult(await api.importDirections(stationId, d.id));
     } catch (err) {
       setError(String(err));
     }
@@ -239,6 +222,7 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
               <>
                 <strong>RF survey read</strong>: {rfResult.borders_found} border point(s) for this station.{" "}
                 {rfResult.borders_updated.length === 0 ? "No border line was changed." : `Borders set: ${rfResult.borders_updated.join("; ")}.`}
+                {(rfResult.towers_added?.length ?? 0) > 0 && <div>Towers added: {rfResult.towers_added!.join(", ")} ({rfResult.readings_added} RSSI readings)</div>}
                 {rfResult.border_tags.length > 0 && <div>Border tags marked: {rfResult.border_tags.join(", ")}</div>}
                 {rfResult.communication.map((c, i) => <div key={"c" + i} className="muted small">{c}</div>)}
                 {rfResult.warnings.map((w, i) => <div key={"w" + i} className="muted small">⚠ {w}</div>)}
@@ -246,26 +230,6 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
               </>
             )}
             <button className="link-btn" onClick={() => setRfResult(null)}>Dismiss</button>
-          </div>
-        )}
-        {dirResult && (
-          <div className={dirResult.read && !dirResult.reason ? "status-banner ok" : "status-banner fail"}>
-            {dirResult.reason ? <>Directions were not read: {dirResult.reason}</> : (
-              <>
-                <strong>Directions read</strong> from {dirResult.tags_read} tag numbers (odd = DN, even = UP).{" "}
-                {dirResult.elements_updated.length === 0
-                  ? "No signal needed a direction."
-                  : `${dirResult.elements_updated.length} signals and boards set: ${dirResult.elements_updated.join("; ")}.`}
-                {(dirResult.tags_created ?? 0) + (dirResult.tins_created ?? 0) > 0 && (
-                  <div><strong>Proposed:</strong> {dirResult.tags_created} tags and {dirResult.tins_created} TINs.</div>
-                )}
-                {dirResult.unmatched.length > 0 && (
-                  <div className="muted small">No tag at the chainage of: {dirResult.unmatched.join(", ")}</div>
-                )}
-                {(dirResult.proposal_warnings ?? []).map((w, i) => <div key={i} className="muted small">⚠ {w}</div>)}
-              </>
-            )}
-            <button className="link-btn" onClick={() => setDirResult(null)}>Dismiss</button>
           </div>
         )}
         {surveyResult && (
@@ -322,10 +286,6 @@ export function InputsPanel({ stationId, readOnly, existingElements, onRegisters
                   {d.doc_type === "RSSI_REPORT" && canUpload && (
                     <button className="link-btn" onClick={() => handleReadBorders(d)}
                       title="Read the BORDER POINT rows of the RF field survey: the borders, the border tags and the communication entry / exit">Read borders</button>
-                  )}
-                  {d.doc_type === "RFID_ALLOCATION_CHART" && canUpload && (
-                    <button className="link-btn" onClick={() => handleReadDirections(d)}
-                      title="Read the tag numbers and chainages in this RFID layout: odd = DN, even = UP gives each signal's direction">Read directions</button>
                   )}
                   {d.doc_type === "SITE_SURVEY" && canUpload && (
                     <button className="link-btn" onClick={() => handleReadSurvey(d)}

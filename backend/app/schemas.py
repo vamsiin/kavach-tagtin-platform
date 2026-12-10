@@ -564,34 +564,21 @@ class SurveyImportOut(BaseModel):
     proposal_warnings: list[str] = []
 
 
-class DirectionImportOut(BaseModel):
-    """What reading the RFID layout's tag numbers (odd = DN, even = UP) set."""
-    read: bool = False
-    reason: str | None = None
-    tags_read: int = 0
-    elements_updated: list[str] = []
-    tags_updated: int = 0
-    unmatched: list[str] = []
-    warnings: list[str] = []
-    tags_created: int = 0
-    tins_created: int = 0
-    proposal_warnings: list[str] = []
-
-
 class RfSurveyImportOut(BaseModel):
-    """What reading the RF field survey (RSSI survey and tower plan) set on the borders."""
+    """What reading the RF field survey (RSSI survey and tower plan) set on the borders and towers."""
     read: bool = False
     reason: str | None = None
     borders_found: int = 0
     borders_updated: list[str] = []
     border_tags: list[str] = []
     communication: list[str] = []
+    towers_added: list[str] = []
+    readings_added: int = 0
     warnings: list[str] = []
 
 
 class InputDocumentOut(BaseModel):
     rf_survey_import: RfSurveyImportOut | None = None
-    direction_import: DirectionImportOut | None = None
     sip_import: SipImportOut | None = None
     survey_import: SurveyImportOut | None = None
     id: int

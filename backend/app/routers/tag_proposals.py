@@ -53,12 +53,16 @@ def build_tag_proposal(db: Session, st: models.StationORM, apply: bool) -> TagPr
     if not any(e.track_id is not None for e in els):
         raise HTTPException(422, "No element is placed on a line yet. Assign each element its line in Registers > Elements "
                                  "first: a tag needs the line and the direction.")
+    neighbours: dict = {}
     try:
         al = allot.station_allotment(db, st)
         free = sorted(al.own.tags) if al is not None and al.own is not None else None
+        sides = {x.name: x.side for x in st.adjacent_stations}
+        for n, entry in (al.adjacent if al is not None else []):
+            neighbours[sides.get(n, "")] = sorted(entry.tags)
     except Exception:
         free = None
-    prop = propose_tags(d, els, tags, free)
+    prop = propose_tags(d, els, tags, free, neighbours)
     names = {t.id: t.name for t in d.tracks}
     refs = {e.id: e.element_ref for e in els}
     out = TagProposalOut(warnings=list(prop.warnings), applied=apply)

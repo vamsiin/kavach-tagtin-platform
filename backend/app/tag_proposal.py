@@ -58,7 +58,21 @@ def _half_up(x: float) -> int:
     return int(math.floor(x + 0.5))
 
 
-def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | None) -> Proposal:
+POOL = 128                 # the size of a station's tag allotment that the sub-ranges below apply to
+ADJ_LINE_M = 100           # the adjacent line (L) tag: this far beyond the advanced starter
+
+
+def _pools(own: list[int]) -> dict:
+    """How the team splits a station's 128 numbers (Aler 775-902: station main lines 775-825, loops and turnouts 826-859,
+    the up block section 860-879, the down block section 880-902). Other sizes are used whole."""
+    if len(own) != POOL:
+        return {}
+    lo = own[0]
+    return {"main": (lo, lo + 50), "loop": (lo + 51, lo + 84), "UP block": (lo + 85, lo + 104), "DN block": (lo + 105, lo + 127)}
+
+
+def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | None,
+                 neighbours: dict[str, list[int]] | None = None) -> Proposal:
     """station: domain.Station (tracks, dn_direction); elements / tags: the domain objects already in the registers."""
     from .domain import expected_line_direction, is_signal_type
     out = Proposal()
@@ -102,12 +116,14 @@ def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | 
                 m is not e and m.track_id == e.track_id and abs(m.location_m - e.location_m) <= COLOCATED_M for m in mains):
             continue                                              # stands on a main signal's post: shares its tag
         d = run_dir(e)
+        if board:                      # a BSLB / stop board tag is programmed against the line's running (R-785, R-792)
+            d = "Reverse" if d == "Nominal" else "Nominal"
         if any(x.tag_type == "S" and x.linked_element_id == e.id for x in existing) or taken("S", e.location_m, e.track_id, 1):
             if not board:
                 signals_for_n.append((e, d))                      # its foot tag is there: it still needs an approach tag
             continue
         made.append(Proposed("S", _half_up(e.location_m), d, e.track_id, e.id, f"foot tag of {e.element_ref}"))
-        if not board:
+        if (not board or t == "Stop Board/Buffer Stop") and t != "Shunt Signal":   # a stop board has one (R-794), a shunt none
             signals_for_n.append((e, d))
     # ---- N: approach tags 200 m before the signal's foot tag
     for e, d in signals_for_n:
@@ -123,6 +139,14 @@ def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | 
             continue                                              # a tag is already there to be the approach tag
         made.append(Proposed("N", _half_up(e.location_m - sg * APPROACH_M), d, e.track_id, None,
                              f"approach tag {APPROACH_M} m before {e.element_ref}"))
+    # ---- L: the adjacent line information tag, 100 m beyond the advanced starter
+    for e in placed:
+        if "Advance" in (e.element_type or "") and "Starter" in e.element_type and line_type(e.track_id).endswith("MAIN"):
+            d = run_dir(e)
+            m = _half_up(e.location_m + (ADJ_LINE_M if d == "Nominal" else -ADJ_LINE_M))
+            if not (any(t.tag_type == "L" and abs(t.location_m - m) <= 40 and t.track_id in (None, e.track_id) for t in existing)
+                    or taken("L", m, e.track_id, 40)):
+                made.append(Proposed("L", m, d, e.track_id, e.id, f"adjacent line tag {ADJ_LINE_M} m beyond {e.element_ref}"))
     # ---- T: turnout tags at the point centres
     for e in placed:
         if e.element_type != "Points / Turnout" or e.to_track_id not in tracks or getattr(e, "b_end_m", None) is None:
@@ -172,17 +196,58 @@ def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | 
     # nothing outside the line it is on (the first distant of a block has no approach tag before it)
     made = [p for p in made if p.track_id in tracks and (p.tag_type == "T" or tracks[p.track_id].start_m - 1 <= p.location_m <= tracks[p.track_id].end_m + 1)]
     # ---- numbers
-    made.sort(key=lambda p: (p.track_id, 0 if p.direction == "Nominal" else 1,
-                             p.location_m if p.direction == "Nominal" else -p.location_m))
+    def order(p):
+        """Numbers ascend along each line in its running direction (UP lines towards lower chainage); turnout tags come
+        after the line tags, by the line the points lead to (common loop, up main, up loop), as on the Aler register."""
+        if p.tag_type == "T":
+            to = line_type(p.parity_track)
+            rank = {"COMMON LOOP": 0, "UP MAIN": 1, "UP LOOP": 2, "DN LOOP": 3}.get(to, 4)
+            return (1, rank, -p.location_m if to.startswith("UP LOOP") else p.location_m)
+        lt = line_type(p.track_id)
+        return (0, p.track_id, -p.location_m if lt.startswith("UP") else p.location_m)
+    made.sort(key=order)
     used = {t.tag_number for t in existing if t.tag_number is not None}
     free = sorted(n for n in (free_numbers or []) if n not in used)
     if free_numbers is None:
         out.warnings.append("No allotment chart is loaded for this station, so the tags are not numbered: give each its R- "
                             "number from the chart.")
+    pools = _pools(sorted(free_numbers or []) if free_numbers else [])
+    advanced = {e.track_id: e for e in placed if "Advance" in (e.element_type or "") and "Starter" in e.element_type}
+
+    def pool_for(p) -> tuple[str, int | None]:
+        """(which sub-range, a number taken from the neighbour instead) for a proposed tag."""
+        lt = line_type(p.track_id)
+        if p.tag_type == "T" or "LOOP" in lt:
+            return "loop", None
+        tr = tracks[p.track_id]
+        nominal = p.direction == "Nominal"
+        run_up = (lt or "").startswith("UP")
+        departing_end = max(tr.start_m, tr.end_m) if (not run_up) == (dn == "Nominal") else min(tr.start_m, tr.end_m)
+        if abs(p.location_m - departing_end) <= 3 and neighbours:
+            # the foot tag at the border the line leaves by is the first number of the next block section's own range
+            side = "Higher km" if departing_end >= station.centre_line_m else "Lower km"
+            nums = sorted(neighbours.get(side, []))
+            want_even = lt.startswith("UP") != (dn == "Reverse")
+            nums = [n for n in nums if (n % 2 == 0) == want_even and n not in used]
+            if nums:
+                return "", (nums[-1] if side == "Lower km" else nums[0])
+        arriving_end = max(tr.start_m, tr.end_m) + min(tr.start_m, tr.end_m) - departing_end
+        if run_up and p.tag_type == "S" and abs(p.location_m - arriving_end) <= 3 and pools:
+            nums = [n for n in free if n % 2 == (0 if dn != "Reverse" else 1) and n >= pools["DN block"][0]]
+            if nums:                                              # the up line's arrival border: the last number (R-902)
+                free.remove(nums[-1])
+                return "", nums[-1]
+        adv = advanced.get(p.track_id)
+        if adv is not None:
+            ahead = p.location_m > adv.location_m if (adv.location_m >= station.centre_line_m) else p.location_m < adv.location_m
+            if ahead:
+                return ("DN block" if lt.startswith("DN") else "UP block"), None
+        return "main", None
+
     for p in made:
         lt = line_type(p.parity_track if p.parity_track is not None else p.track_id)
-        if p.tag_type == "T":                                     # a T tag follows the line its points lead to
-            want_even = True if lt.startswith("UP") else False if lt.startswith("DN") else p.direction == up
+        if p.tag_type == "T":                                     # a turnout tag takes the UP direction's (even) numbers
+            want_even = True
         elif lt == "COMMON LOOP":
             want_even = False
         elif lt.startswith("UP"):
@@ -196,7 +261,15 @@ def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | 
             want_even = not want_even
         if free_numbers is None:
             continue
-        pick = next((n for n in free if (n % 2 == 0) == want_even), None)
+        pool, given = pool_for(p) if station.centre_line_m is not None else ("main", None)
+        if given is not None:
+            p.number, p.ref = given, f"R-{given}"
+            used.add(given)
+            continue
+        lo_n, hi_n = pools.get(pool, (None, None))
+        pick = next((n for n in free if (n % 2 == 0) == want_even and (lo_n is None or lo_n <= n <= hi_n)), None)
+        if pick is None:                                          # that sub-range is used up: the next free number
+            pick = next((n for n in free if (n % 2 == 0) == want_even), None)
         if pick is None:
             out.warnings.append(f"No free {'even' if want_even else 'odd'} number is left in the allotment chart for the "
                                 f"{p.tag_type} tag at {p.location_m} m ({tracks[p.track_id].name}): not numbered.")
