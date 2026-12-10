@@ -98,8 +98,8 @@ def update_track(station_id: int, track_id: int, payload: schemas.TrackCreate,
     data["name"] = data["name"].strip()
     if "source_document_id" not in payload.model_fields_set:
         data.pop("source_document_id")
-    for k, v in data.items():
-        setattr(tr, k, v)
+    from .stations import _apply_edit
+    _apply_edit(tr, data)
     db.commit()
     db.refresh(tr)
     return tr
@@ -206,10 +206,13 @@ def update_adjacent(station_id: int, adj_id: int, payload: schemas.AdjacentStati
         from ..domain import line_config_from_borders
         payload.line_config = (line_config_from_borders(row.borders)
                                or (payload.line_config if "line_config" in payload.model_fields_set else row.line_config))
-    for k, v in payload.model_dump(exclude={"borders"}).items():
-        setattr(row, k, v)
+    from .stations import _apply_edit
+    _apply_edit(row, payload.model_dump(exclude={"borders"}))
     if "borders" in payload.model_fields_set:   # replace the per-line borders only when sent
+        before = sorted((b.line_label, b.border_m, b.border_tag_ref or "") for b in row.borders)
         row.borders = _border_rows(payload)
+        if before != sorted((b.line_label, b.border_m, b.border_tag_ref or "") for b in row.borders):
+            row.hand_edited = True
     db.commit()
     db.refresh(row)
     return row

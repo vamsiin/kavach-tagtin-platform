@@ -88,6 +88,25 @@ def _observation_gate(station_id: int, action: str, db: Session) -> None:
                                  f"before '{action}'.")
 
 
+def _deviation_gate(station_id: int, action: str, db: Session) -> None:
+    """A deviation silences a failing safety check, so someone other than its author must have agreed to it."""
+    if action not in (CHECK, APPROVE):
+        return
+    st = db.get(models.StationORM, station_id)
+    if not st.deviations:
+        return
+    from ..deviations import apply as apply_deviations
+    from ..rules.store import active_rules
+    report = run_all_checks(st.to_domain(), [e.to_domain() for e in st.elements], [t.to_domain() for t in st.tags],
+                            [n.to_domain() for n in st.tins], rules=active_rules(db, st.workspace_id))
+    unused = {d.id for d in apply_deviations(report, list(st.deviations))}
+    waiting = [f"{d.clause} {d.subject_ref or '(station)'}" for d in st.deviations
+               if d.id not in unused and not d.accepted_by]
+    if waiting:
+        raise HTTPException(409, f"Station deviation(s) not yet accepted: {', '.join(waiting)} -- a reviewer other than "
+                                 f"the author accepts each one (Verification tab), or request changes.")
+
+
 def _run_verification(station_id: int, db: Session):
     """Fresh server-side Annexure-H run -- workflow gates never trust a
     client-supplied result."""
@@ -128,6 +147,7 @@ def _do_transition(
     state = _load_workflow_state(station, db)
     _observation_gate(station_id, action, db)
     _manual_checklist_gate(station_id, action, db)
+    _deviation_gate(station_id, action, db)
     actor = user.to_domain()
     now_iso = datetime.now(timezone.utc).isoformat()
 
@@ -140,6 +160,9 @@ def _do_transition(
     except WorkflowError as e:
         raise HTTPException(409, str(e))
 
+    if action in (REQUEST_CHANGES, REOPEN):                # a new review cycle: agree to each deviation afresh
+        for d in station.deviations:
+            d.accepted_by = d.accepted_at = None
     station.status = new_state.status
     station.assigned_checker = new_state.assigned_checker
     event_orm = models.WorkflowEventORM(

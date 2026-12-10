@@ -63,6 +63,28 @@ def add_deviation(station_id: int, payload: schemas.DeviationIn, db: Session = D
     return d
 
 
+@router.post("/{station_id}/deviations/{dev_id}/accept", response_model=schemas.DeviationOut)
+def accept_deviation(station_id: int, dev_id: int, db: Session = Depends(get_db),
+                     user: models.UserORM = Depends(get_current_user)):
+    """The independent agreement a deviation needs before the layout can be checked: by a checker, approver or admin
+    who did not record it, while the layout is under review."""
+    st = _get_station_or_404(station_id, db)
+    if user.role not in ("checker", "approver", "admin"):
+        raise HTTPException(403, "Only a checker, approver or admin can accept a deviation")
+    if st.status not in ("submitted", "checked"):
+        raise HTTPException(409, f"Deviations are accepted during review (submitted / checked); station is '{st.status}'")
+    d = db.get(models.CheckDeviationORM, dev_id)
+    if d is None or d.station_id != st.id:
+        raise HTTPException(404, "Deviation not found")
+    if d.created_by == user.username:
+        raise HTTPException(409, "Segregation of duties: a deviation cannot be accepted by the person who recorded it")
+    d.accepted_by, d.accepted_at = user.username, datetime.now(timezone.utc).isoformat()
+    _log(db, st, _label(d), f"{_label(d)} accepted", f"deviation accepted: {d.reason}", user)
+    db.commit()
+    db.refresh(d)
+    return d
+
+
 @router.delete("/{station_id}/deviations/{dev_id}", status_code=204)
 def delete_deviation(station_id: int, dev_id: int, db: Session = Depends(get_db),
                      user: models.UserORM = Depends(get_current_user)):

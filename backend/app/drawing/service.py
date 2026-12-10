@@ -59,6 +59,8 @@ def build_data(db: Session, st: models.StationORM, user: models.UserORM) -> Draw
     d.revisions = [(r.rev_no, r.date, r.description) for r in
                    db.query(models.RevisionORM).filter_by(station_id=st.id).order_by(models.RevisionORM.id)]
 
+    d.deviations = [(f"{v.clause} {v.subject_ref or ''}".strip(), v.reason, v.accepted_by or "") for v in st.deviations]
+
     # signature block: latest self-check / check / approval in the workflow history
     events = (db.query(models.WorkflowEventORM).filter_by(station_id=st.id)
               .order_by(models.WorkflowEventORM.id.desc()).all())

@@ -255,7 +255,22 @@ def _to_submitted(client, h, sid):
                        headers=h["dana"]).status_code == 200
 
 
+def _make_optional(client, h, keep=()):
+    for key, rule in _rules(client, h).items():
+        if key.startswith("manual.") and key not in keep and rule["blocking"]:
+            client.put(f"/checklist/rules/{rule['id']}", json={"blocking": False, "reason": "optional for this test"},
+                       headers=h["admin"])
+
+
+def test_manual_items_are_required_by_default(client, h):
+    sid = _station(client, h)
+    _to_submitted(client, h, sid)
+    r = client.post(f"/stations/{sid}/check", json={}, headers=h["cara"])
+    assert r.status_code == 409 and "Chainage" in r.json()["detail"] and "SIP" in r.json()["detail"]
+
+
 def test_manual_items_blocking_gate_and_cycles(client, h):
+    _make_optional(client, h, keep=("manual.h2_19",))
     sid = _station(client, h)
     rid = _rules(client, h)["manual.h2_19"]["id"]
     client.put(f"/checklist/rules/{rid}", json={"blocking": True, "reason": "ToC movements must be confirmed"},
@@ -298,6 +313,7 @@ def test_manual_items_blocking_gate_and_cycles(client, h):
 
 
 def test_non_blocking_manual_items_do_not_gate(client, h):
+    _make_optional(client, h)
     sid = _station(client, h)
     _to_submitted(client, h, sid)
     assert client.post(f"/stations/{sid}/check", json={}, headers=h["cara"]).status_code == 200

@@ -234,6 +234,8 @@ export const api = {
     request<CheckDeviation[]>(`/stations/${stationId}/deviations`),
   addDeviation: (stationId: number, payload: { clause: string; subject_ref: string | null; reason: string; reference: string | null }) =>
     request<CheckDeviation>(`/stations/${stationId}/deviations`, { method: "POST", body: JSON.stringify(payload) }),
+  acceptDeviation: (stationId: number, devId: number) =>
+    request<CheckDeviation>(`/stations/${stationId}/deviations/${devId}/accept`, { method: "POST" }),
   deleteDeviation: (stationId: number, devId: number) =>
     request<void>(`/stations/${stationId}/deviations/${devId}`, { method: "DELETE" }),
 

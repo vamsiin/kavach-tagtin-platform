@@ -39,7 +39,13 @@ def test_deviation_api(client):
     sid = client.post("/stations", json=STATION, headers=des).json()["id"]
     # one failing check: tag number outside 1-1023 (H2.23)
     client.post(f"/stations/{sid}/tags", json={"tag_ref": "R-2000", "tag_type": "N", "location_m": 100,
-                                               "tag_number": 2000}, headers=des)
+                                               "tag_number": 200}, headers=des)
+    # the API refuses such a number now; rows from before that still have to be handled
+    from app.database import SessionLocal
+    from app import models
+    with SessionLocal() as db:
+        db.query(models.TagORM).update({"tag_number": 2000})
+        db.commit()
     def status_of():
         rs = client.get(f"/stations/{sid}/verify", headers=des).json()
         return {r["status"] for r in rs["results"] if r["clause"] == "H2.23" and r["subject_ref"] == "R-2000"}, rs

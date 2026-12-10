@@ -8,11 +8,13 @@ interface Props {
   onRaiseObservation?: (r: CheckResult) => void;
   // Designer on a draft layout: a failing check can be accepted as a station deviation.
   canRecordDeviations?: boolean;
+  // Checker / approver / admin on a layout under review: agree to a deviation someone else recorded.
+  canReviewDeviations?: boolean;
 }
 
 const rowKey = (r: CheckResult) => `${r.clause}|${r.subject_ref ?? ""}`;
 
-export function VerificationPanel({ stationId, onRaiseObservation, canRecordDeviations }: Props) {
+export function VerificationPanel({ stationId, onRaiseObservation, canRecordDeviations, canReviewDeviations }: Props) {
   const [report, setReport] = useState<VerificationReport | null>(null);
   const [deviations, setDeviations] = useState<CheckDeviation[]>([]);
   const [loading, setLoading] = useState(false);
@@ -49,6 +51,12 @@ export function VerificationPanel({ stationId, onRaiseObservation, canRecordDevi
     if (!confirm(`Withdraw the deviation for ${d.clause} ${d.subject_ref ?? ""}? The check will show as failing again.`)) return;
     setError(null);
     try { await api.deleteDeviation(stationId, d.id); await runVerification(); } catch (e) { setError(String(e)); }
+  }
+
+  async function agree(d: CheckDeviation) {
+    if (!confirm(`Accept the deviation for ${d.clause} ${d.subject_ref ?? ""}? You are agreeing that this check does not apply here.`)) return;
+    setError(null);
+    try { await api.acceptDeviation(stationId, d.id); await loadDeviations(); } catch (e) { setError(String(e)); }
   }
 
   const s = report?.summary;
@@ -134,10 +142,10 @@ export function VerificationPanel({ stationId, onRaiseObservation, canRecordDevi
           <p className="muted small">
             Station designs and TIN allocations follow the station's Signal Interlocking Plan and LC gate arrangements.
             A failing check recorded here shows as DEVIATION and does not block self-check; the checker and approver
-            see each one with its reason.
+            see each one with its reason, and a reviewer other than its author must accept it before the layout can be checked.
           </p>
           <table className="register-table">
-            <thead><tr><th>Check</th><th>Reason</th><th>Reference</th><th>Recorded</th><th></th></tr></thead>
+            <thead><tr><th>Check</th><th>Reason</th><th>Reference</th><th>Recorded</th><th>Accepted</th><th></th></tr></thead>
             <tbody>
               {deviations.map((d) => (
                 <tr key={d.id} className={d.in_use ? "" : "row-warn"}>
@@ -146,7 +154,9 @@ export function VerificationPanel({ stationId, onRaiseObservation, canRecordDevi
                   <td>{d.reference ?? "—"}</td>
                   <td className="small">{d.created_by} · {d.created_at.slice(0, 10)}
                     {!d.in_use && <div className="muted">No longer needed — the check passes now</div>}</td>
-                  <td>{canRecordDeviations && <button className="link-btn" onClick={() => withdraw(d)}>Withdraw</button>}</td>
+                  <td className="small">{d.accepted_by ? `${d.accepted_by} · ${(d.accepted_at ?? "").slice(0, 10)}` : "Not yet"}</td>
+                  <td>{canReviewDeviations && !d.accepted_by && d.in_use && <button className="link-btn" onClick={() => agree(d)}>Accept</button>}
+                    {canRecordDeviations && <button className="link-btn" onClick={() => withdraw(d)}>Withdraw</button>}</td>
                 </tr>
               ))}
             </tbody>

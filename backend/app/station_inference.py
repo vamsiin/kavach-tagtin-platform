@@ -115,10 +115,9 @@ def infer(items: list, edges: list, centre_m: float, dn_nominal: bool = True, lo
             pt = inf.places.get(i.ref[3:])
             if pt is not None:
                 inf.places[i.ref].line = pt.to_line
-    # shunts: facing towards the station, on the line of what measures them
+    # shunts: facing the movement that runs over the points next to them on their own line, on the line of what measures them
     for ref in shunts:
         p = inf.places[ref]
-        p.direction = face(False, ref)
         if ref in common:
             p.line = "COMMON LOOP"
             continue
@@ -132,6 +131,16 @@ def infer(items: list, edges: list, centre_m: float, dn_nominal: bool = True, lo
         lines = by_signal or by_points
         main = [l for l in lines if l.endswith("MAIN")]
         p.line = (main or lines or [None])[0]
+    for ref in shunts:                   # the way each faces, now that its line is known
+        p = inf.places[ref]
+        on_line = [m for pt in pts for m, line in ((pt.location_m, inf.places[pt.ref].line), (pt.b_end_m, inf.places[pt.ref].to_line))
+                   if m is not None and p.line and line == p.line]
+        ends = on_line or [m for pt in pts for m in (pt.location_m, pt.b_end_m) if m is not None]
+        if ends:
+            near = min(ends, key=lambda m: abs(m - pos[ref]))
+            p.direction = "Down" if (near > pos[ref]) == dn_nominal else "Up"
+        else:
+            p.direction = face(False, ref)
     # boards, sand hump, LC gate, BSLB
     for i in items:
         p = inf.places[i.ref]
@@ -139,7 +148,7 @@ def infer(items: list, edges: list, centre_m: float, dn_nominal: bool = True, lo
             p.line, p.direction = "DN MAIN", ("Down" if dn_nominal else "Up")
         elif i.ref.startswith("SB-"):
             p.line = "UP LOOP" if i.ref == "SB-LOOP" and "UP LOOP" in loops else "UP MAIN"
-            p.direction = "Up" if dn_nominal else "Down"
+            p.direction = "Down" if dn_nominal else "Up"       # a stop board faces against the line's running
         elif i.ref == "SANDHUMP":
             p.line = "UP LOOP" if "UP LOOP" in loops else None
         elif i.element_type == "LC Gate":

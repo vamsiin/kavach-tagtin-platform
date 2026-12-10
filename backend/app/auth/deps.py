@@ -1,16 +1,12 @@
-import os
-
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from .. import models
+from .secret import load_secret
 from .security import decode_jwt, TokenError
 
-# In production this MUST come from a secrets manager / environment variable that
-# is never committed -- the fallback here is only so the app doesn't crash on a
-# fresh clone before you've set one, and is deliberately obviously-a-placeholder.
-JWT_SECRET = os.environ.get("JWT_SECRET", "CHANGE-ME-INSECURE-DEV-ONLY-SECRET")
+JWT_SECRET = load_secret()
 
 
 def get_current_user(

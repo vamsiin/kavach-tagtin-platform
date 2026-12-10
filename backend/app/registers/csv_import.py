@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from fastapi import HTTPException
 
 from .. import models
+from . import checks
 from ..domain import (ELEMENT_TYPES, LC_CLASSES, LC_GATE, LC_MANNING, POINTS, TAG_TYPES, is_signal_type,
                       normalise_aspects)
 
@@ -670,7 +671,19 @@ def preview(db, station: models.StationORM, kind: str, rows: list[dict[str, str]
                                          survey_date=(rec.get("survey_date") or "").strip() or None,
                                          remarks=(rec.get("remarks") or "").strip() or None)))
 
+    numbers = {t.tag_number: t.tag_ref.strip().upper() for t in station.tags
+               if t.tag_number is not None and not checks.is_untouched_proposal(t)} \
+        if kind == "tags" else {}
     for r in results:
+        if kind in ("elements", "tags", "tins"):
+            r.errors += checks.chainage_problems(station.centre_line_m, **{
+                f: r.data.get(f) for f in ("location_m", "abs2_m", "start_m", "end_m", "b_end_m")})
+        if kind == "tags":
+            number, ref = r.data.get("tag_number"), (r.data.get("tag_ref") or "").upper()
+            if number is not None and numbers.setdefault(number, ref) != ref:
+                r.errors.append(f"Tag number {number} is already used by {numbers[number]}")
+            if r.data.get("tag_type") == "A" and r.data.get("abs2_m") is None and r.existing_id is None:
+                r.errors.append("An adjustment (A) tag needs both locations: ABS-1 (chainage) and ABS-2")
         if r.errors:
             r.action = "error"
     counts = {a: sum(1 for r in results if r.action == a) for a in ("add", "update", "error")}
@@ -694,6 +707,14 @@ def apply(db, station: models.StationORM, kind: str, result: dict) -> dict:
                                                models.RssiReadingORM.tower_ref.in_(refs)).delete(
             synchronize_session=False)
     written = {}
+    if kind == "tags":                      # an imported tag replaces a merely proposed one with the same number
+        taken = {r.existing_id for r in results if r.existing_id}
+        for r in results:
+            for old in checks.displaced_proposals(station, r.data):
+                if old.id not in taken:
+                    db.delete(old)
+                    taken.add(old.id)
+        db.flush()
     for r in results:
         data = {k: v for k, v in r.data.items() if not k.startswith("_")}
         if r.action == "update":
@@ -701,6 +722,8 @@ def apply(db, station: models.StationORM, kind: str, result: dict) -> dict:
             for k, v in data.items():
                 if v is None:
                     continue    # a blank / "-" cell keeps what is already recorded (e.g. a tag's linked element)
+                if kind != "rssi" and getattr(obj, k) != v:
+                    obj.hand_edited = True
                 setattr(obj, k, v)
         else:
             obj = model(station_id=station.id, **data)

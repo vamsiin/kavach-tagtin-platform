@@ -43,3 +43,10 @@ def test_fill_registers_applies_an_adjustment_tag_once(client, users):
     assert after == [260994, 261069]                                # 75 m apart from ABS-2
     wp = next(a for a in client.get(f"/stations/{sid}/adjacent-stations", headers=des).json() if a["short_code"] == "WP")
     assert next(b for b in wp["borders"] if b["line_label"] == "UP line")["border_m"] == physical + 61
+
+
+def test_a_distant_signal_may_have_a_foot_tag():
+    from app.domain import requires_signal_foot_tag, suitable_link
+    assert suitable_link("S", "Distant Signal") and suitable_link("S", "Gate-cum-Inner Distant Signal")
+    assert not requires_signal_foot_tag("Distant Signal")                # allowed, not demanded
+    assert not suitable_link("S", "LC Gate")

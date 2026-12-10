@@ -186,6 +186,7 @@ class DrawingData:
     towers: list = field(default_factory=list)           # [DTower]
     neighbours: list = field(default_factory=list)       # [(name, side[, distance_m[, KAVACH station id]])]
     revisions: list = field(default_factory=list)        # [(rev, date, description)]
+    deviations: list = field(default_factory=list)       # [(check, reason, accepted by or "")]
     signatures: dict = field(default_factory=dict)       # role -> (name, date)
     allotment: list = field(default_factory=list)        # [DAllotRow]
     annotations: list = field(default_factory=list)      # [DAnnotation]
@@ -432,6 +433,7 @@ class _Sig:
     route: bool = False
     ri_type: str = ""                             # route indicator: J junction, M multi-lamp, S stencil
     ri_char: str = ""
+    ri_arms: tuple = ()                           # junction route indicator: +1 an arm upwards, -1 downwards
     board: str = ""
     default: bool = False
     tier: int = 0
@@ -812,6 +814,27 @@ def _collect(d: DrawingData, tracks: list) -> tuple[dict, list]:
             for sg in plans[a.track_id].sigs:
                 if sg.kind == "signal" and sg.home and sg.names and abs(sg.m - b) <= TC_NEAR_M:
                     sg.tc_mark = True
+    # a junction route indicator has an arm towards each line a train can be turned on to beyond the signal: one for each
+    # set of facing points ahead of it (Aler S1 one arm, S29 two). Its head then carries no track circuit tick.
+    for p in order:
+        for sg in p.sigs:
+            if sg.kind != "signal" or not sg.route or sg.ri_type not in ("", "J"):
+                continue
+            arms = set()
+            # only the points up to the starter that ends the route this signal admits trains on to
+            ahead = [(e.location_m - sg.m) * sg.travel for e in d.elements
+                     if e.track_id == p.t.id and "Starter" in e.element_type and (e.location_m - sg.m) * sg.travel > 0]
+            reach = min(ahead, default=float("inf"))
+            for e in d.elements:
+                if e.element_type != POINTS or e.b_end_m is None or e.to_track_id not in plans:
+                    continue
+                for here, other, there in ((e.track_id, e.to_track_id, e.b_end_m), (e.to_track_id, e.track_id, e.location_m)):
+                    near = e.location_m if here == e.track_id else e.b_end_m
+                    if here == p.t.id and 0 < (near - sg.m) * sg.travel < reach and (there - near) * sg.travel > 0:
+                        arms.add(1 if order.index(plans[other]) < order.index(p) else -1)      # listed top to bottom
+            sg.ri_arms = tuple(sorted(arms, reverse=True))
+            if arms:
+                sg.tc_mark = False
     # a shunt signal named inside a main signal's name ("S5/SH8") stands on that post: it is drawn as its own
     # position-light symbol in front of the main head, not left as text
     import re
@@ -1344,7 +1367,7 @@ def _draw(s: Scene, d: DrawingData, order: list, plans: dict, turnouts: list, w:
     for to in turnouts:
         _turnout_tag(s, to)
         _turnout_tin_labels(s, d, to)
-        _point_abs(s, to)
+        _point_abs(s, to, [(e.track_id, e.location_m) for e in d.elements if e.element_type == "Fouling Mark"])
     _fouling_marks(s, d, plans, turnouts)
     _sand_humps(s, d, plans)
 
@@ -1372,7 +1395,8 @@ def _draw(s: Scene, d: DrawingData, order: list, plans: dict, turnouts: list, w:
     # LC gates: across the lines, with class / gate no. / manning and location
     _lc_gates(s, d, order, plan_top)
     # Stationary KAVACH towers (input 5), along the top
-    _towers(s, d, order[0].y + order[0].extent(1) - TOWER_H + 1.0, x0, x1)
+    notes = [p.y + lb.off + 3.5 for p in order for lb in p.lanes[1].labs if getattr(lb, "comm", None)]   # above the COMM. notes
+    _towers(s, d, max([order[0].y + order[0].extent(1) - TOWER_H + 5.0] + notes), x0, x1)
 
     # signals, tags, distances, labels
     for p in order:
@@ -1703,23 +1727,25 @@ def _end_names(to: _Turnout) -> tuple:
     return (to.e.ref, mate.ref if mate is not None else to.e.ref)
 
 
-def _point_abs(s: Scene, to: _Turnout) -> None:
+def _point_abs(s: Scene, to: _Turnout, marks: list = ()) -> None:
     """The points' name and the A-end / B-end ABS (metres, vertical) beside each end of a turnout, on the side
     the turnout does not lean to. A B-end that is not stated (worked out or estimated) is grey with a ~."""
     sa = getattr(to, "sa", 1)
     names = _end_names(to)
 
-    def end(x, y, side, away, abs_text, rgb, text):
+    def end(x, y, side, away, abs_text, rgb, text, track_id, m):
         _vertical_abs(s, x, y, side, abs_text, rgb, away)
         yb = y + side * (BAND / 2 + 1.0) - (LBL if side < 0 else 0)
+        # where a fouling mark stands by this end, the name is written close to the end so that the mark's box clears it
+        gap = 0.5 if any(t == track_id and abs(f - m) <= 6 for t, f in marks) else 1.9
         if away < 0:
-            s.add(Text(x - 1.9, yb, text, LBL, "POINTS", anchor="end", bold=True))
+            s.add(Text(x - gap, yb, text, LBL, "POINTS", anchor="end", bold=True))
         else:
-            s.add(Text(x + 1.9, yb, text, LBL, "POINTS", anchor="start", bold=True))
-    end(to.xa, to.ya, getattr(to, "side_a", sa), -1 if to.xb >= to.xa else 1, f"{to.a_m:.0f}", INK, names[0])
+            s.add(Text(x + gap, yb, text, LBL, "POINTS", anchor="start", bold=True))
+    end(to.xa, to.ya, getattr(to, "side_a", sa), -1 if to.xb >= to.xa else 1, f"{to.a_m:.0f}", INK, names[0], to.ta, to.a_m)
     if to.tb is not None:
         end(to.xb, to.yb, getattr(to, "side_b", -sa), -1 if to.xa >= to.xb else 1,
-            ("" if to.b_given else "~") + f"{to.b_m:.0f}", INK if to.b_given else FAINT, names[1])
+            ("" if to.b_given else "~") + f"{to.b_m:.0f}", INK if to.b_given else FAINT, names[1], to.tb, to.b_m)
 
 
 def _fouling_marks(s: Scene, d: DrawingData, plans: dict, turnouts: list | None = None) -> None:
@@ -1741,6 +1767,12 @@ def _fouling_marks(s: Scene, d: DrawingData, plans: dict, turnouts: list | None 
                     above = plans[other].y > p.y
                     off = 6.5 if m >= far else -5.0
         x += off
+        # ... clear of a signal or board standing there: it moves to the far side of that post
+        side = 1 if above else -1
+        for g in p.sigs:
+            lo, hi = g.extent()
+            if g.side == side and lo < x + 3.2 and x - 1.1 < hi:
+                x = lo - 3.6 if g.travel > 0 else hi + 1.6
         yb = (y + BAND / 2 + 0.6) if above else (y - BAND / 2 - 0.6 - 4.6)
         s.add(Rect(x - 1.1, yb, 2.2, 4.6, "POINTS", stroke=INK, fill=(255, 255, 255), width=0.25),
               Text(x, yb + 2.8, "F", 1.5, "POINTS", anchor="middle", bold=True),
@@ -1889,7 +1921,7 @@ def _lc_gates(s: Scene, d: DrawingData, order: list, plan_top: float) -> None:
         s.add(Text(x + 4.6, ym, km(e.location_m), 1.9, "LC", road, angle=90, anchor="middle"))
 
 
-TOWER_H = 13.0
+TOWER_H = 17.0
 TOWER_RGB = (120, 0, 140)
 
 
@@ -2074,9 +2106,9 @@ def _signal(s: Scene, sg: _Sig, y: float) -> None:
             _route_box(s, cur, ya, sd, tv, sg.ri_type, sg.ri_char)
             cur += tv * 3.6
         elif sg.route:
-            s.add(Line(cur, ya, cur + tv * 0.5, ya, "SIGNALS", width=0.3),
-                  Line(cur + tv * 0.5, ya, cur + tv * 1.6, ya + sd * 1.1, "SIGNALS", width=0.45),
-                  Line(cur + tv * 0.5, ya, cur + tv * 1.6, ya - sd * 1.1, "SIGNALS", width=0.45))
+            s.add(Line(cur, ya, cur + tv * 0.5, ya, "SIGNALS", width=0.3))
+            for up in (sg.ri_arms or (1, -1)):
+                s.add(Line(cur + tv * 0.5, ya, cur + tv * 1.6, ya + up * 1.1, "SIGNALS", width=0.45))
             cur += tv * 1.6
         if sg.tc_mark:                       # the track circuit boundary: a short arm and a slanted tick
             s.add(Line(cur, ya, cur + tv * 0.6, ya, "SIGNALS", width=0.3),
@@ -2132,7 +2164,8 @@ def _tag_symbol(s: Scene, t: DTag, x: float, y: float, group: list, dn_direction
     base = y - TAG / 2
     if shape == "Triangle":
         trav = _travel(t.direction, dn_direction)
-        ahead = (others[0].location_m > t.location_m) if others else (trav != "Reverse")
+        # a pair at one place points each way it is read; exit tags, some metres apart, show their own direction
+        ahead = (others[0].location_m > t.location_m) if others and t.tag_type != "X" else (trav != "Reverse")
         tip = x + TAG / 2 if ahead else x - TAG / 2
         back = x - TAG / 2 if ahead else x + TAG / 2
         s.add(Poly([(back, base), (back, base + TAG), (tip, base + TAG / 2)], "TAGS", fill=fill, width=0.3))
@@ -2293,8 +2326,9 @@ def _blocks(s: Scene, d: DrawingData, w: float = W) -> None:
     s.add(Line(x2 + 2.5 + 2 * LAMP, y, x2 + 3.0 + 2 * LAMP, y, "BLOCKS", width=0.3),
           Line(x2 + 3.0 + 2 * LAMP, y, x2 + 4.1 + 2 * LAMP, y + 1.1, "BLOCKS", width=0.4),
           Line(x2 + 3.0 + 2 * LAMP, y, x2 + 4.1 + 2 * LAMP, y - 1.1, "BLOCKS", width=0.4),
-          Text(x2 + 12, y - 0.6, "Small lens C: calling-on (before the main head) · > junction route indicator · dotted box multi-lamp · double box stencil", 1.6, "BLOCKS"))
-    y -= 4.2
+          Text(x2 + 12, y + 0.2, "Small lens C: calling-on (before the main head)", 1.6, "BLOCKS"),
+          Text(x2 + 12, y - 2.0, "> junction route indicator · dotted box multi-lamp · double box stencil", 1.3, "BLOCKS"))
+    y -= 5.4
     r = 2.4
     s.add(Poly([(x2 + 0.4, y - r / 2)] + [(x2 + 0.4 + r * math.cos(a), y - r / 2 + r * math.sin(a))
                                           for a in [i * math.pi / 16 for i in range(9)]], "BLOCKS",
@@ -2414,6 +2448,12 @@ def _revisions(s: Scene, d: DrawingData, x: float, top: float) -> None:
     rows = [["REV. NO", "REVISION HISTORY", "DATE"]] + [[r, desc, dt or "-"] for r, dt, desc in d.revisions[-6:]]
     if len(rows) == 1:
         rows.append(["-", "No revisions recorded", "-"])
+    if d.deviations:                                     # a check that was waived is stated on the sheet itself
+        shown = d.deviations[:6]
+        rows += [["DEV.", _fit(f"{check}: {reason}", REV_W - 38.0, 1.7), "ACCEPTED" if by else "PENDING"]
+                 for check, reason, by in shown]
+        if len(d.deviations) > len(shown):
+            rows.append(["DEV.", f"{len(d.deviations) - len(shown)} more: see the verification report", ""])
     _grid(s, x, top - 2, [14.0, REV_W - 36.0, 22.0], rows, size=1.7, header_rows=1, min_h=4.4)
 
 

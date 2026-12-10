@@ -73,8 +73,8 @@ def update_tower(station_id: int, tower_id: int, payload: schemas.TowerCreate, d
     t = _tower_or_404(station_id, tower_id, db)
     _validate_source_document(station_id, payload.source_document_id, db)
     old_ref = t.tower_ref
-    for k, v in _clean_tower(st, payload.model_dump(), db, tower_id).items():
-        setattr(t, k, v)
+    from .stations import _apply_edit
+    _apply_edit(t, _clean_tower(st, payload.model_dump(), db, tower_id))
     if t.tower_ref != old_ref:      # keep the survey readings attached to the renamed tower
         db.query(models.RssiReadingORM).filter_by(station_id=station_id, tower_ref=old_ref).update(
             {"tower_ref": t.tower_ref})

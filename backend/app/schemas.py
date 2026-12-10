@@ -366,6 +366,8 @@ class DeviationOut(DeviationIn):
     created_by_role: str
     created_at: str
     in_use: bool = True
+    accepted_by: str | None = None
+    accepted_at: str | None = None
 
     class Config:
         from_attributes = True

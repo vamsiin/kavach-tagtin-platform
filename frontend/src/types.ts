@@ -308,6 +308,8 @@ export interface CheckDeviation {
   created_by_role: string;
   created_at: string;
   in_use: boolean;
+  accepted_by: string | null;
+  accepted_at: string | null;
 }
 
 export interface VerificationReport {

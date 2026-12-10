@@ -267,6 +267,8 @@ function MainContent() {
           {tab === "verify" && (
             <>
               <VerificationPanel stationId={selected.id} canRecordDeviations={!readOnly}
+                canReviewDeviations={["checker", "approver", "admin"].includes(user?.role ?? "")
+                  && ["submitted", "checked"].includes(selected.status)}
                 onRaiseObservation={isReviewer && selected.status !== "railway_submitted" ? raiseFromCheck : undefined} />
               <ManualChecklistPanel stationId={selected.id} stationStatus={selected.status} />
               <TocPanel stationId={selected.id} />

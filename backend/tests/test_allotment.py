@@ -171,8 +171,8 @@ def test_station_allotment_usage_and_verification(client, h):
     for ref, n in (("R-775", 775), ("R-777", 777), ("R-774", 774), ("R-1000", 1000)):
         client.post(f"/stations/{sid}/tags", json={"tag_ref": ref, "tag_type": "N", "location_m": 262000,
                                                    "tag_number": n}, headers=h["dana"])
-    client.post(f"/stations/{sid}/tins", json={"tin_no": 169, "section_type": "Station", "start_m": 1,
-                                               "end_m": 2}, headers=h["dana"])
+    client.post(f"/stations/{sid}/tins", json={"tin_no": 169, "section_type": "Station", "start_m": 262000,
+                                               "end_m": 262100}, headers=h["dana"])
     a = client.get(f"/stations/{sid}/allotment", headers=h["dana"]).json()
     assert a["own"]["name"] == "Aler" and a["chart"]["reference_no"] == "RDSO-SIG0MISC(GEN)/1/2021"
     assert [(x["adjacent_name"], x["row"]["name"]) for x in a["adjacent"]] == \

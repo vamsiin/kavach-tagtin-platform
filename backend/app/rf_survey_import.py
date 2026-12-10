@@ -196,6 +196,12 @@ def import_from_document(db, station, doc) -> dict:
             continue
         cands.sort(key=lambda c: c[0])
         dist, a, b = cands[0]
+        if a.hand_edited:
+            if abs((b.border_m or 0) - el.location_m) > 0.5:
+                out["warnings"].append(f"{a.name} / {b.line_label}: border changed by hand to {b.border_m} m and kept; "
+                                       f"the survey gives {el.location_m:g} m ({el.element_ref}).")
+            used.add(id(b))
+            continue
         new_m = el.location_m
         used.add(id(b))
         old = b.border_m
@@ -256,6 +262,19 @@ def is_ib_section(section: str) -> bool:
     return bool(re.search(r"\(\s*IB\b", t) or re.match(r"IB\b", t) or re.search(r"\bIB\b", t.split("-")[0]))
 
 
+def reading_location(row: Row, elements: list) -> float:
+    """Where a reading was taken, in the register's terms. A row that names a signal of the station ("266/14 ... S30D") was
+    read at that signal, and a BORDER POINT row at the border signal: both are placed where the register has the signal,
+    which can be some tens of metres from the mast. Every other row stays at its mast."""
+    blob = f"{row.label} {row.remark}"
+    at_border = bool(re.search(r"BOR?DER", blob, re.I))
+    named = {_key(m.group(0)) for m in _SIG.finditer(re.sub(r"BOR?DER", " ", blob, flags=re.I))}
+    hit = [e for e in elements if _key(e.element_ref) in named and abs(e.location_m - row.chainage_m) <= 2 * SNAP_M]
+    if not hit and at_border:
+        hit = [e for e in elements if "Signal" in (e.element_type or "") and abs(e.location_m - row.chainage_m) <= SNAP_M]
+    return min(hit, key=lambda e: abs(e.location_m - row.chainage_m)).location_m if hit else row.chainage_m
+
+
 def _towers(db, station, doc, sections: list[Section], out: dict) -> None:
     """The Stationary KAVACH towers and the RSSI readings of the survey. A section "A-B" is measured from A's tower: the
     station's own ("ALER-..."), a neighbour station's ("PAMBERTHI-..."), or that of the IB between them. A tower stands at
@@ -289,6 +308,7 @@ def _towers(db, station, doc, sections: list[Section], out: dict) -> None:
     db.flush()
     have = {t.tower_ref: t for t in db.query(models.TowerORM).filter_by(station_id=station.id).all()}
     seen = {(r.tower_ref, round(r.location_m), r.rssi_dbm) for r in db.query(models.RssiReadingORM).filter_by(station_id=station.id).all()}
+    elements = db.query(models.ElementORM).filter_by(station_id=station.id).all()
     wanted = set()
     for ref, owner, secs in groups:
         rows = [r for s in secs for r in s.rows if r.chainage_m is not None and r.rssi is not None
@@ -305,19 +325,20 @@ def _towers(db, station, doc, sections: list[Section], out: dict) -> None:
             db.add(models.TowerORM(station_id=station.id, tower_ref=ref, location_m=float(round(at.chainage_m)), owner=owner or None,
                                    height_m=38.0 if not owner else None, source_document_id=doc.id, remarks=remark))
             out["towers_added"].append(ref)
-        elif (t.remarks or "").startswith(AUTO_TOWER):
+        elif (t.remarks or "").startswith(AUTO_TOWER) and not t.hand_edited:
             t.location_m, t.owner, t.source_document_id, t.remarks = float(round(at.chainage_m)), owner or None, doc.id, remark
         for r in rows:
-            key = (ref, round(r.chainage_m), r.rssi)
+            where = round(reading_location(r, elements))
+            key = (ref, where, r.rssi)
             if key not in seen:
                 seen.add(key)
-                db.add(models.RssiReadingORM(station_id=station.id, tower_ref=ref, location_m=float(round(r.chainage_m)),
+                db.add(models.RssiReadingORM(station_id=station.id, tower_ref=ref, location_m=float(where),
                                              rssi_dbm=r.rssi, source_document_id=doc.id, remarks=r.label))
                 out["readings_added"] += 1
     used = {r.tower_ref for r in db.query(models.RssiReadingORM).filter_by(station_id=station.id).all()
             if r.source_document_id not in docs}
     for ref, t in have.items():                    # e.g. a tower an earlier reading named differently
-        if ref not in wanted and ref not in used and (t.remarks or "").startswith(AUTO_TOWER):
+        if ref not in wanted and ref not in used and (t.remarks or "").startswith(AUTO_TOWER) and not t.hand_edited:
             db.delete(t)
 
 

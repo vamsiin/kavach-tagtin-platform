@@ -169,6 +169,7 @@ class ElementORM(Base):
 
     id = Column(Integer, primary_key=True)
     station_id = Column(Integer, ForeignKey("stations.id"), nullable=False)
+    hand_edited = Column(Boolean, nullable=True)   # changed by a person: the imports leave it as it is
     element_ref = Column(String, nullable=False)
     element_type = Column(String, nullable=False)
     location_m = Column(Float, nullable=False)
@@ -205,6 +206,7 @@ class TagORM(Base):
 
     id = Column(Integer, primary_key=True)
     station_id = Column(Integer, ForeignKey("stations.id"), nullable=False)
+    hand_edited = Column(Boolean, nullable=True)   # changed by a person: the imports leave it as it is
     tag_ref = Column(String, nullable=False)
     tag_number = Column(Integer, nullable=True)
     tag_type = Column(String, nullable=False)
@@ -265,6 +267,7 @@ class TowerORM(Base):
 
     id = Column(Integer, primary_key=True)
     station_id = Column(Integer, ForeignKey("stations.id"), nullable=False)
+    hand_edited = Column(Boolean, nullable=True)   # changed by a person: the imports leave it as it is
     tower_ref = Column(String, nullable=False)
     location_m = Column(Float, nullable=False)
     owner = Column(String, nullable=True)            # blank = this station
@@ -310,6 +313,7 @@ class TINORM(Base):
 
     id = Column(Integer, primary_key=True)
     station_id = Column(Integer, ForeignKey("stations.id"), nullable=False)
+    hand_edited = Column(Boolean, nullable=True)   # changed by a person: the imports leave it as it is
     tin_no = Column(Integer, nullable=False)
     section_type = Column(String, nullable=False)
     color = Column(String, nullable=True)
@@ -339,6 +343,7 @@ class TrackORM(Base):
 
     id = Column(Integer, primary_key=True)
     station_id = Column(Integer, ForeignKey("stations.id"), nullable=False)
+    hand_edited = Column(Boolean, nullable=True)   # changed by a person: the imports leave it as it is
     name = Column(String, nullable=False)
     track_type = Column(String, nullable=False)
     start_m = Column(Float, nullable=False)
@@ -366,6 +371,7 @@ class AdjacentStationORM(Base):
 
     id = Column(Integer, primary_key=True)
     station_id = Column(Integer, ForeignKey("stations.id"), nullable=False)
+    hand_edited = Column(Boolean, nullable=True)   # changed by a person: the imports leave it as it is
     name = Column(String, nullable=False)
     side = Column(String, nullable=False)
     kavach_station_id = Column(String, nullable=True)
@@ -742,6 +748,9 @@ class CheckDeviationORM(Base):
     created_by = Column(String, nullable=False)
     created_by_role = Column(String, nullable=False)
     created_at = Column(String, nullable=False)
+    # the reviewer (never the person who recorded it) who agreed; cleared when the layout goes back for changes
+    accepted_by = Column(String, nullable=True)
+    accepted_at = Column(String, nullable=True)
 
     station = relationship("StationORM", back_populates="deviations")
 

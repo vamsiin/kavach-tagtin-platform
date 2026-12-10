@@ -931,6 +931,10 @@ MANUAL_CLAUSES = {
     "H2.22": "Block Section TIN extended to BSLB (double line) / opposite Advance "
              "Starter (single line) -- topological continuity check across the network, "
              "not a single station's data.",
+    "SIP": "Every signal, shunt signal and siding on the SIP is in the registers, with its side and name -- the "
+           "SIP's text carries no signal numbers, so this cannot be checked automatically.",
+    "Chainage": "Every chainage adjustment on the section has its A tag (ABS-1 / ABS-2) -- the survey gives distances, "
+                "not the adjustments, so a missing one cannot be detected automatically.",
     "H2.24-H2.26": "Signature block, revision history, and legend presence/format -- "
                    "checked at a basic presence level in StationInfo, but format "
                    "compliance with 'User Railway practice' needs human review.",

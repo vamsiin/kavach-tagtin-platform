@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..allotment.ranges import TAG_MAX, TIN_MAX, RangeError, compact, id_key, parse_ranges
-from ..allotment.service import current_rows, find_row
+from ..allotment.service import current_rows, find_adjacent_row, find_row
 from ..auth.deps import get_current_user
 from ..auth.permissions import require
 from ..database import get_db
@@ -313,7 +313,7 @@ def station_allotment(station_id: int, db: Session = Depends(get_db),
     if not rows:
         return schemas.StationAllotmentOut()
     own = find_row(rows, st.kavach_station_id, st.name)
-    adj = [(a.name, find_row(rows, a.kavach_station_id, a.name)) for a in st.adjacent_stations]
+    adj = [(a.name, find_adjacent_row(rows, a.kavach_station_id, a.name, st.name)) for a in st.adjacent_stations]
 
     def nums(r, attr, hi):
         try:

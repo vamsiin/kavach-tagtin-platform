@@ -2,6 +2,8 @@
 each of its adjacent stations / block sections."""
 from __future__ import annotations
 
+import re
+
 from sqlalchemy.orm import Session
 
 from .. import domain, models
@@ -32,6 +34,20 @@ def find_row(rows, kavach_id, name) -> models.AllotmentRowORM | None:
     return None
 
 
+def _words(text) -> set[str]:
+    return {w for w in re.split(r"[^a-z0-9]+", name_key(text)) if w}
+
+
+def find_adjacent_row(rows, kavach_id, name, station_name) -> models.AllotmentRowORM | None:
+    """The row of the block section to a neighbour. A recorded KAVACH ID decides; without one, the row naming both ends
+    ("Wangapalli-Aler IB") comes before the neighbour's own station row of the same name."""
+    if id_key(kavach_id) is None and _words(name) and _words(station_name):
+        for r in rows:
+            if _words(name) <= _words(r.name) and _words(station_name) <= _words(r.name):
+                return r
+    return find_row(rows, kavach_id, name)
+
+
 def to_entry(r: models.AllotmentRowORM) -> domain.AllotmentEntry:
     def safe(text, hi):
         try:
@@ -57,7 +73,7 @@ def station_allotment(db: Session, st: models.StationORM) -> domain.StationAllot
     ref_chart = own.chart if own is not None else rows[0].chart
     out = domain.StationAllotment(chart_ref=chart_ref(ref_chart), own=to_entry(own) if own is not None else None)
     for a in st.adjacent_stations:
-        r = find_row(rows, a.kavach_station_id, a.name)
+        r = find_adjacent_row(rows, a.kavach_station_id, a.name, st.name)
         if r is None:
             out.unmatched_adjacent.append(a.name)
         else:

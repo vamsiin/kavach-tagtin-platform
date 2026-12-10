@@ -233,7 +233,7 @@ def requires_signal_foot_tag(element_type: str) -> bool:
 
 # What a tag of each type is placed FOR -- the element its "linked element" should be.
 LINK_HINTS = {
-    "S": "the signal, stop board, BSLB or shunt signal this foot tag is at",
+    "S": "the signal (a distant included), stop board, BSLB or shunt signal this foot tag is at",
     "T": "the points / turnout this TIN-discrimination tag is for",
     "G": "the LC gate this gate tag protects",
     "L": "the last stop signal (Advanced Starter) the adjacent-line tag follows",
@@ -246,8 +246,8 @@ LINK_HINTS = {
 
 def suitable_link(tag_type: str, element_type: str) -> bool:
     """Whether an element of this type is a sensible 'linked element' for the tag."""
-    if tag_type == "S":
-        return requires_signal_foot_tag(element_type)
+    if tag_type == "S":                       # a distant need not have a foot tag, but may (Aler: R-775 at S1D)
+        return requires_signal_foot_tag(element_type) or "Distant" in element_type
     if tag_type in ("T", "X"):
         return element_type == POINTS
     if tag_type == "G":
@@ -508,3 +508,26 @@ class StationLayout:
     elements: list[Element] = field(default_factory=list)
     tags: list[Tag] = field(default_factory=list)
     tins: list[TIN] = field(default_factory=list)
+
+
+POINTS_CLEAR_M = 5
+
+
+def points_zone_end(station, track, elements, run: str) -> int | None:
+    """On a main line with no BSLB: just past the outermost points on the side trains arrive from, where that lies short of
+    the Home signal. The block section's TIN runs up to here, and a tag marks the place (Aler: P20 at 263140, TIN limit and
+    tag R-790 at 263145). None where there is no such place."""
+    on = [e for e in elements if e.track_id == track.id and e.location_m is not None]
+    if any("BSLB" in (e.element_type or "") for e in on) or run not in ("Nominal", "Reverse"):
+        return None
+    ends = [e.location_m for e in elements if e.element_type == POINTS and e.track_id == track.id and e.location_m is not None]
+    ends += [e.b_end_m for e in elements
+             if e.element_type == POINTS and e.to_track_id == track.id and getattr(e, "b_end_m", None) is not None]
+    homes = [e.location_m for e in on if "Home" in (e.element_type or "")]
+    centre = station.centre_line_m
+    if not ends or not homes or centre is None:
+        return None
+    sg = 1 if run == "Nominal" else -1
+    home = min(homes, key=lambda m: abs(m - centre))
+    limit = (min(ends) if sg > 0 else max(ends)) - sg * POINTS_CLEAR_M
+    return int(round(limit)) if (limit - home) * sg > 0 and (centre - limit) * sg > 0 else None

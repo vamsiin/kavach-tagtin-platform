@@ -604,12 +604,12 @@ def import_from_document(db, station, doc) -> dict:
     # the lines the SIP made get the extent the survey shows: border signal to border signal, a loop around what is on it
     for line, (lo, hi) in inf.extents.items():
         t = by_line.get(line)
-        if t is not None and (t.remarks or "").startswith("Auto-filled from SIP"):
+        if t is not None and (t.remarks or "").startswith("Auto-filled from SIP") and not t.hand_edited:
             t.start_m, t.end_m = float(round(fix(t.id, lo))), float(round(fix(t.id, hi)))
             t.remarks = f"Auto-filled from SIP; start and end taken from the site survey ({line})."
     # ... and the borders its neighbours have on the main lines
     for a in station.adjacent_stations:
-        if not (a.remarks or "").startswith("Auto-filled from SIP"):
+        if not (a.remarks or "").startswith("Auto-filled from SIP") or a.hand_edited:
             continue
         from_survey = False
         for bd in a.borders:
@@ -643,7 +643,11 @@ def import_from_document(db, station, doc) -> dict:
         if k in have:
             ex = have[k]
             out["already_there"].append(ref)
-            if (ex.remarks or "").startswith(AUTO):                # filled by an earlier reading: bring it up to date
+            if ex.hand_edited:
+                if abs(ex.location_m - fields["location_m"]) > 0.5:
+                    out["warnings"].append(f"{ref}: changed by hand to {ex.location_m:g} m and kept; the survey gives "
+                                           f"{fields['location_m']:g} m.")
+            elif (ex.remarks or "").startswith(AUTO):              # filled by an earlier reading: bring it up to date
                 for f, v in fields.items():
                     setattr(ex, f, v)
                 ex.remarks = text
@@ -658,14 +662,14 @@ def import_from_document(db, station, doc) -> dict:
               if not (t.remarks or "").startswith("Proposed by")}
     # the tags and TINs proposed before were worked out from the old rows: they are proposed afresh below
     for t in db.query(models.TagORM).filter_by(station_id=station.id).all():
-        if (t.remarks or "").startswith("Proposed by the tag rules"):
+        if (t.remarks or "").startswith("Proposed by the tag rules") and not t.hand_edited:
             db.delete(t)
     for t in db.query(models.TINORM).filter_by(station_id=station.id).all():
-        if (t.remarks or "").startswith("Proposed by the TIN rules"):
+        if (t.remarks or "").startswith("Proposed by the TIN rules") and not t.hand_edited:
             db.delete(t)
     db.flush()
     for k, e in list(have.items()):
-        if k not in wanted_keys and (e.remarks or "").startswith(AUTO) and e.id not in tagged:
+        if k not in wanted_keys and (e.remarks or "").startswith(AUTO) and e.id not in tagged and not e.hand_edited:
             db.delete(e)
     db.commit()
     _provisional_circuits(db, station, centre)

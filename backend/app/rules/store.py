@@ -145,12 +145,33 @@ def migrate_rules(db: Session) -> int:
     return changed
 
 
+def _require_manual_items(db: Session) -> None:
+    """Manual items used to be seeded as optional, so a layout could be approved with none confirmed. Those nobody has
+    edited become required; an admin's own setting is left alone."""
+    changed = False
+    for r in db.query(models.ChecklistRuleORM).filter_by(kind="manual").all():
+        if r.blocking or r.updated_by != "system":
+            continue
+        # only the system has touched it: seeded, or renamed by an earlier upgrade
+        actions = {a for (a,) in db.query(models.ChecklistChangeORM.action)
+                   .filter(models.ChecklistChangeORM.rule_id == r.id)}
+        if actions <= {"seed", "migrate"}:
+            before = rule_snapshot(r)
+            r.blocking, r.updated_by, r.updated_at = True, "system", now()
+            db.flush()
+            _log(db, r, "migrate", before, "Manual items must be confirmed before a layout can be checked")
+            changed = True
+    if changed:
+        db.commit()
+
+
 def seed_rules(db: Session) -> int:
     """Insert any default rule whose key isn't in the table yet. Never overwrites an
     existing row -- admin edits survive upgrades. Runs migrate_rules first, so old
     rows are renamed before defaults under the new keys can be added beside them.
     Returns rows inserted."""
     migrate_rules(db)
+    _require_manual_items(db)
     existing = {k for (k,) in db.query(models.ChecklistRuleORM.key).all()}
     added = 0
     for r in default_rules():

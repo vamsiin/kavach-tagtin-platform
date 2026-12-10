@@ -2,6 +2,7 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import pytest
 from app.domain import User
 from app.workflow.engine import (
     attempt_transition, allowed_actions, StationWorkflowState, WorkflowError,
@@ -182,13 +183,15 @@ def test_different_people_can_check_and_approve():
     assert state.status == APPROVED
 
 
-def test_admin_is_exempt_from_segregation_of_duties():
-    """Admin is an escape hatch for small teams / bootstrap -- but this should be
-    used sparingly in practice; it exists so a solo pilot deployment isn't blocked."""
+def test_admin_cannot_review_own_work():
+    """An admin may act in any role, but not both on one layout: nobody checks or approves their own work."""
     admin = mk_user("root", "admin")
     state = StationWorkflowState(status=SUBMITTED, submitted_by="root")
-    state, _ = attempt_transition(state, CHECK, admin, 1, NOW, verification_fail_count=0)
-    assert state.status == CHECKED
+    with pytest.raises(WorkflowError):
+        attempt_transition(state, CHECK, admin, 1, NOW, verification_fail_count=0)
+    for field in ("submitted_by", "checked_by", "self_checked_by"):
+        with pytest.raises(WorkflowError):
+            attempt_transition(StationWorkflowState(status=CHECKED, **{field: "root"}), APPROVE, admin, 1, NOW)
 
 
 # ---------------------------------------------------------------------------

@@ -210,17 +210,22 @@ def attempt_transition(
                 f"Cannot mark checked: {verification_fail_count} automated "
                 f"Annexure-H check(s) are still failing"
             )
-        if actor.role != "admin" and state.submitted_by and actor.username == state.submitted_by:
+        if actor.username in (state.submitted_by, state.self_checked_by):
             raise WorkflowError(
                 "Segregation of duties: the Checker cannot be the same person who "
-                "submitted this layout for check"
+                "self-checked or submitted this layout"
             )
 
     if action == APPROVE:
-        if actor.role != "admin" and state.checked_by and actor.username == state.checked_by:
+        if actor.username == state.checked_by:
             raise WorkflowError(
                 "Segregation of duties: the Approver cannot be the same person who "
                 "checked this layout"
+            )
+        if actor.username in (state.submitted_by, state.self_checked_by):
+            raise WorkflowError(
+                "Segregation of duties: the Approver cannot be the same person who "
+                "self-checked or submitted this layout"
             )
 
     if action == REQUEST_CHANGES and not comment.strip():

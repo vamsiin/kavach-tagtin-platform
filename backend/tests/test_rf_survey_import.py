@@ -9,7 +9,7 @@ from test_sip_import import ALER_ITEMS, _dxf, _station
 from test_survey_import import _csv
 from _aler_survey_rows import ALER_SURVEY_ROWS
 
-from app.rf_survey_import import _sound, border_points, comm_for, is_ib_section, parse_report
+from app.rf_survey_import import Row, reading_location, _sound, border_points, comm_for, is_ib_section, parse_report
 
 REPORT = """Section GT ALER-KHAZIPET
 TOWER LOCATION 17.645769,79.049853
@@ -108,3 +108,13 @@ def test_a_tower_rows_mast_is_not_taken_for_its_reading():
 1 267/8 -30.7
 """)[0].rows[0]
     assert (row.label, row.rssi, row.chainage_m) == ("Tower 267/14", -39.0, 267350)
+
+
+def test_a_reading_at_a_named_signal_or_border_point_is_placed_at_the_signal():
+    from types import SimpleNamespace as E
+    els = [E(element_ref="S30D", element_type="Distant Signal", location_m=266417),
+           E(element_ref="S7D", element_type="Distant Signal", location_m=265279)]
+    assert reading_location(Row("266/14", -55.0, "S30D 17.65,79.07", 266350), els) == 266417     # named
+    assert reading_location(Row("STD", -63.4, "BODER POINT", 265225), els) == 265279             # the border's signal
+    assert reading_location(Row("266/16", -59.9, "", 266400), els) == 266400                     # a plain mast
+    assert reading_location(Row("S30D", -50.0, "", 250000), els) == 250000                       # the name, far away

@@ -10,7 +10,11 @@ What it proposes (each rule is the one the platform already checks):
   N  after an adjustment (A) tag in the register, the next two tags, 75 m apart from its ABS-2 (New-TAN rule)    TAN-3
   N  further tags so that no two consecutive tags on a line and direction are more than 1000 m apart       H2.5
 
-What it does not propose, because the Elements do not say enough: exit (X), dead stop (D), adjacent line (L) and adjustment
+  X  two exit tags into a loop line's siding, 50 and 80 m beyond the shunt signal that guards it
+  N  an approach tag before a shunt signal that has no tag within 250 m, and a tag where the pointwork ends on the arrival
+     side of a main line without a BSLB
+
+What it does not propose, because the Elements do not say enough: exit tags elsewhere, dead stop (D), adjacent line (L) and adjustment
 (A) tags, border tags, and duplicate tag pairs. A tag that already exists (the same type within a few metres on the line,
 or the foot tag already linked to the signal) is never proposed again.
 
@@ -30,6 +34,9 @@ APPROACH_MAX_M = 250
 GATE_M = 600
 MAX_GAP_M = 1000
 COLOCATED_M = 3
+SIDING_GUARD_M = 60              # the shunt signal guarding a siding stands this close to its points
+EXIT_OFFSETS_M = (50, 80)        # the two exit tags, beyond that shunt signal (Aler R-839, R-841)
+SIDING_N_M = 40                  # ... and the tag on the station side of it (Aler R-835)
 
 
 @dataclass
@@ -43,6 +50,7 @@ class Proposed:
     number: int | None = None
     ref: str = ""
     parity_track: int | None = None          # the line whose parity the number follows (a T tag: the line its points lead to)
+    exit_set: str | None = None              # an exit (X) tag: 1st / 2nd
 
     @property
     def legend(self) -> str:
@@ -77,7 +85,7 @@ def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | 
                  neighbours: dict[str, list[int]] | None = None) -> Proposal:
     """station: domain.Station (tracks, dn_direction); elements / tags: the domain objects already in the registers."""
     from .adjustment import adjustments
-    from .domain import expected_line_direction, is_signal_type
+    from .domain import expected_line_direction, is_signal_type, points_zone_end
     out = Proposal()
     tracks = {t.id: t for t in station.tracks}
     dn = getattr(station, "dn_direction", "Nominal") or "Nominal"
@@ -120,7 +128,11 @@ def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | 
             continue                                              # stands on a main signal's post: shares its tag
         d = run_dir(e)
         if board:                      # a BSLB / stop board tag is programmed against the line's running (R-785, R-792)
-            d = "Reverse" if d == "Nominal" else "Nominal"
+            x = expected_line_direction(line_type(e.track_id), dn)
+            if x not in ("Nominal", "Reverse"):
+                x = up if "UP" in line_type(e.track_id) else dn if "DN" in line_type(e.track_id) else None
+            if x:
+                d = "Reverse" if x == "Nominal" else "Nominal"
         if any(x.tag_type == "S" and x.linked_element_id == e.id for x in existing) or taken("S", e.location_m, e.track_id, 1):
             if not board:
                 signals_for_n.append((e, d))                      # its foot tag is there: it still needs an approach tag
@@ -208,6 +220,52 @@ def propose_tags(station, elements: list, tags: list, free_numbers: list[int] | 
                     made.append(Proposed("N", _half_up(a + k * step), d, tid, None, f"a tag so that no gap exceeds {MAX_GAP_M} m"))
     # nothing outside the line it is on (the first distant of a block has no approach tag before it)
     made = [p for p in made if p.track_id in tracks and (p.tag_type == "T" or tracks[p.track_id].start_m - 1 <= p.location_m <= tracks[p.track_id].end_m + 1)]
+    # ---- N: where the pointwork ends on the arrival side of a main line without a BSLB
+    for tr in station.tracks:
+        if (tr.line_type or "") not in ("DN MAIN", "UP MAIN"):
+            continue
+        d = expected_line_direction(tr.line_type, dn)
+        m = points_zone_end(station, tr, placed, d)
+        if m is not None and not any(abs(t.location_m - m) <= 20 and t.track_id in (None, tr.id) for t in existing) \
+                and not any(abs(p.location_m - m) <= 20 and p.track_id == tr.id for p in made):
+            made.append(Proposed("N", m, d, tr.id, None, "end of the pointwork: the block section's TIN runs up to here"))
+    # ---- N: a shunt signal with no tag at all on its approach gets one 200 m before it
+    for e in placed:
+        if e.element_type != "Shunt Signal" or any(
+                m.track_id == e.track_id and abs(m.location_m - e.location_m) <= COLOCATED_M for m in mains):
+            continue
+        d = run_dir(e)
+        sg = 1 if d == "Nominal" else -1
+        lo, hi = sorted((e.location_m - sg * APPROACH_MAX_M, e.location_m - sg * 1))
+        if any(lo <= t.location_m <= hi and t.track_id in (None, e.track_id) for t in existing) or any(
+                lo <= p.location_m <= hi and p.track_id == e.track_id for p in made):
+            continue
+        made.append(Proposed("N", _half_up(e.location_m - sg * APPROACH_M), d, e.track_id, None,
+                             f"approach tag {APPROACH_M} m before {e.element_ref}"))
+    # ---- X: two exit tags where a line runs on from its shunt signal into a siding
+    for pt in placed:
+        if pt.element_type != "Points / Turnout" or pt.to_track_id is not None or "LOOP" not in line_type(pt.track_id):
+            continue
+        guards = [e for e in placed if e.element_type == "Shunt Signal" and e.track_id == pt.track_id
+                  and abs(e.location_m - pt.location_m) <= SIDING_GUARD_M]
+        if not guards:
+            out.warnings.append(f"{pt.element_ref} leads to a siding with no shunt signal beside it: enter its exit tags.")
+            continue
+        g = min(guards, key=lambda e: abs(e.location_m - pt.location_m))
+        tr = tracks[pt.track_id]
+        sg = 1 if abs(g.location_m - tr.end_m) <= abs(g.location_m - tr.start_m) else -1     # into the siding: off the line
+        m = _half_up(g.location_m - sg * SIDING_N_M)
+        if not any(abs(t.location_m - m) <= 20 and t.track_id in (None, pt.track_id) for t in existing):
+            made.append(Proposed("N", m, "Reverse" if sg > 0 else "Nominal", pt.track_id, None,
+                                 f"tag {SIDING_N_M} m on the station side of {g.element_ref}, which guards a siding"))
+        for k, off in enumerate(EXIT_OFFSETS_M):
+            m = _half_up(g.location_m + sg * off)
+            if any(t.tag_type == "X" and abs(t.location_m - m) <= 20 for t in existing):
+                continue
+            made.append(Proposed("X", m, "Nominal" if sg > 0 else "Reverse", pt.track_id, None,
+                                 f"exit tag {k + 1} into the siding of {pt.element_ref}, beyond {g.element_ref}",
+                                 exit_set=("1st", "2nd")[k]))
+    made = [p for p in made if p.track_id in tracks and (p.tag_type in ("T", "X") or tracks[p.track_id].start_m - 1 <= p.location_m <= tracks[p.track_id].end_m + 1)]
     # ---- numbers
     def order(p):
         """Numbers ascend along each line in its running direction (UP lines towards lower chainage); turnout tags come

@@ -405,7 +405,7 @@ def default_rules() -> list[RuleConfig]:
         slug = "".join(c if c.isalnum() else "_" for c in clause.lower()).strip("_")
         rules.append(RuleConfig(key=f"manual.{slug}", kind="manual", clause=clause,
                                 title=text.split(" -- ")[0][:120], description=text,
-                                sort_order=1000 + (j + 1) * 10, blocking=False))
+                                sort_order=1000 + (j + 1) * 10, blocking=True))
     return rules
 
 

@@ -51,7 +51,7 @@ def test_block_and_station_tins_as_on_the_aler_register():
     dn = [r for r in _rows(p, 1) if r[3] == "Station"]
     assert dn == [(261978, 262221, 169, "Station"), (262221, 262910, 170, "Station"), (262910, 263275, 171, "Station")]
     up = [r for r in _rows(p, 2) if r[3] == "Station"]
-    assert [r[2] for r in sorted(up, key=lambda r: -r[0])] == [172, 173]         # ascending in the UP running direction
+    assert [r[2] for r in sorted(up, key=lambda r: -r[0])] == [177, 178]         # the UP main's own eight (as on the Aler register), ascending in running direction
     # a loop is cut at its signals; what lies beyond the siding's points is outside KAVACH and has no TIN
     loop = _rows(p, 3)
     assert [(r[0], r[1]) for r in loop] == [(262175, 262213), (262213, 262907), (262907, 263066)]

@@ -410,9 +410,13 @@ def build_approval(ctx: Ctx) -> Report:
     rep = _verify(ctx)
     blocking = obsrules.blocking_counts([(o.status, o.severity) for o in ctx.observations])
     missing = [docsvc.DOC_TYPES[c]["label"] for c in docsvc.REQUIRED_DOC_TYPES if c not in _current_docs(ctx)]
+    devs = list(st.deviations)
+    waiting = [d for d in devs if not d.accepted_by]
     gates = [
         ["Automated verification", "PASS" if rep.fail_count == 0 else "FAIL",
-         f"{rep.fail_count} failing check(s)"],
+         f"{rep.fail_count} failing check(s)" + (f"; {len(devs)} accepted as station deviation(s)" if devs else "")],
+        ["Station deviations", "PASS" if not devs else "WARN" if not waiting else "FAIL",
+         "None" if not devs else f"{len(devs)} recorded, {len(waiting)} awaiting a reviewer"],
         ["Open observations", "PASS" if not blocking["unresolved"] else "FAIL", str(blocking["unresolved"])],
         ["Observations awaiting verification", "PASS" if not blocking["unverified"] else "WARN",
          str(blocking["unverified"])],
@@ -421,6 +425,13 @@ def build_approval(ctx: Ctx) -> Report:
     ]
     r.add(Heading("3. Gates for the next step"), Table(["Gate", "Status", "Detail"], gates,
                                                        widths=[2.5, 0.9, 3], status_col=1))
+    if devs:
+        r.add(Heading("Station deviations"),
+              Table(["Check", "Reason", "Reference", "Recorded by", "Accepted by"],
+                    [[f"{d.clause} {d.subject_ref or '(station)'}", d.reason, d.reference or "-",
+                      f"{d.created_by} {_d(d.created_at)}",
+                      f"{d.accepted_by} {_d(d.accepted_at)}" if d.accepted_by else "Not yet"] for d in devs],
+                    widths=[1.2, 3, 1.2, 1.5, 1.5]))
     r.add(Heading("4. Railway submissions"),
           Table(["Reference", "Date sent", "Addressed to", "Layout", "Recorded by"],
                 [[x.reference_no, x.submitted_on, x.addressed_to or "-", x.layout_version,

@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from .. import models, schemas
+from ..registers import checks
 from ..auth.deps import get_current_user
 
 router = APIRouter(prefix="/stations", tags=["stations"])
@@ -39,6 +40,8 @@ def create_station(payload: schemas.StationCreateRequest, db: Session = Depends(
                                                            borders=_border_rows(a))
                                  for a in payload.adjacent_stations]
     db.add(station)
+    db.flush()
+    _purge_station_rows_of_earlier_station(db, station)
     db.commit()
     db.refresh(station)
     return _station_out(station)
@@ -118,6 +121,8 @@ def delete_station(
     from ..documents.service import delete_file_quietly
     docs = list(station.documents)
     db.delete(station)
+    db.flush()
+    _purge_station_rows(db, station_id)
     db.commit()
     for d in docs:
         delete_file_quietly(d)
@@ -126,6 +131,28 @@ def delete_station(
     from ..documents.service import upload_dir
     shutil.rmtree(upload_dir() / f"station_{station_id}", ignore_errors=True)
     return None
+
+
+def _purge_station_rows(db: Session, station_id: int) -> None:
+    """Remove whatever is still recorded against a station id that no longer has a station: the workflow history and
+    other records the ORM relationships do not cascade to. SQLite gives the next new station the same id."""
+    comments, observations = models.ObservationCommentORM, models.ObservationORM
+    key = next(c for c in comments.__table__.columns if any(f.column.table is observations.__table__ for f in c.foreign_keys))
+    mine = db.query(observations.id).filter(observations.station_id == station_id)
+    db.query(comments).filter(getattr(comments, key.key).in_(mine.scalar_subquery())).delete(synchronize_session=False)
+    for table in reversed(models.Base.metadata.sorted_tables):
+        col = table.columns.get("station_id")
+        if col is not None and any(f.column.table.name == "stations" for f in col.foreign_keys):
+            db.execute(table.delete().where(col == station_id))
+
+
+def _purge_station_rows_of_earlier_station(db: Session, station: models.StationORM) -> None:
+    """A database from before deletion cleaned up may still hold records under the id this new station was given."""
+    for table in reversed(models.Base.metadata.sorted_tables):
+        col = table.columns.get("station_id")
+        if table.name != "adjacent_stations" and col is not None \
+                and any(f.column.table.name == "stations" for f in col.foreign_keys):
+            db.execute(table.delete().where(col == station.id))
 
 
 def _get_station_or_404(station_id: int, db: Session) -> models.StationORM:
@@ -160,6 +187,19 @@ def _update_fields(payload) -> dict:
         if f in data and f not in payload.model_fields_set:
             data.pop(f)
     return data
+
+
+def _apply_edit(row, data: dict) -> None:
+    """A person's change to a register row: mark it, so that reading the survey again does not undo it."""
+    if any(getattr(row, k) != v for k, v in data.items()):
+        row.hand_edited = True
+    for k, v in data.items():
+        setattr(row, k, v)
+
+
+def _refuse(problems: list[str]) -> None:
+    if problems:
+        raise HTTPException(422, "; ".join(problems))
 
 
 def _clean_abs2(payload) -> None:
@@ -272,6 +312,7 @@ def add_element(station_id: int, payload: schemas.ElementCreate, db: Session = D
     _require_editable(station)
     _require_register_editor(user, station)
     _validate_source_document(station_id, payload.source_document_id, db)
+    _refuse(checks.chainage_problems(station.centre_line_m, location_m=payload.location_m, b_end_m=payload.b_end_m))
     el = models.ElementORM(station_id=station_id, **_clean_element(station_id, payload.model_dump(), None, db))
     db.add(el)
     db.commit()
@@ -306,8 +347,8 @@ def update_element(
     _require_register_editor(user, station)
     el = _get_element_or_404(station_id, element_id, db)
     _validate_source_document(station_id, payload.source_document_id, db)
-    for field, value in _clean_element(station_id, _update_fields(payload), el, db).items():
-        setattr(el, field, value)
+    _refuse(checks.chainage_problems(station.centre_line_m, location_m=payload.location_m, b_end_m=payload.b_end_m))
+    _apply_edit(el, _clean_element(station_id, _update_fields(payload), el, db))
     db.commit()
     db.refresh(el)
     return el
@@ -352,6 +393,9 @@ def add_tag(station_id: int, payload: schemas.TagCreate, db: Session = Depends(g
     _validate_track_ref(station_id, payload.track_id, db)
     _validate_link(station_id, payload.linked_element_id, db)
     _clean_abs2(payload)
+    _refuse(checks.tag_problems(station, payload.model_dump()))
+    for old in checks.displaced_proposals(station, payload.model_dump()):
+        db.delete(old)
     tag = models.TagORM(station_id=station_id, **payload.model_dump())
     db.add(tag)
     db.commit()
@@ -389,8 +433,10 @@ def update_tag(
     _validate_track_ref(station_id, payload.track_id, db)
     _validate_link(station_id, payload.linked_element_id, db)
     _clean_abs2(payload)
-    for field, value in _update_fields(payload).items():
-        setattr(tag, field, value)
+    _refuse(checks.tag_problems(station, payload.model_dump(), tag.id))
+    for old in checks.displaced_proposals(station, payload.model_dump(), tag.id):
+        db.delete(old)
+    _apply_edit(tag, _update_fields(payload))
     db.commit()
     db.refresh(tag)
     return tag
@@ -429,6 +475,7 @@ def add_tin(station_id: int, payload: schemas.TINCreate, db: Session = Depends(g
     _require_register_editor(user, station)
     _validate_source_document(station_id, payload.source_document_id, db)
     _validate_track_ref(station_id, payload.track_id, db)
+    _refuse(checks.tin_problems(station, payload.model_dump()))
     _normalise_tin(payload)
     tin = models.TINORM(station_id=station_id, **payload.model_dump())
     db.add(tin)
@@ -462,9 +509,9 @@ def update_tin(
     tin = _get_tin_or_404(station_id, tin_id, db)
     _validate_source_document(station_id, payload.source_document_id, db)
     _validate_track_ref(station_id, payload.track_id, db)
+    _refuse(checks.tin_problems(station, payload.model_dump()))
     _normalise_tin(payload)
-    for field, value in _update_fields(payload).items():
-        setattr(tin, field, value)
+    _apply_edit(tin, _update_fields(payload))
     db.commit()
     db.refresh(tin)
     return tin

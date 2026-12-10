@@ -83,6 +83,8 @@ def build_tag_proposal(db: Session, st: models.StationORM, apply: bool) -> TagPr
         db.add(models.TagORM(station_id=station_id, tag_ref=p.ref, tag_number=p.number, tag_type=p.tag_type,
                              direction=p.direction, location_m=float(p.location_m), track_id=p.track_id,
                              linked_element_id=p.linked_element_id, legend_shape=p.legend,
+                             exit_set=p.exit_set,
+                             exit_comm={"1st": "ENTRY", "2nd": "NONE"}.get(p.exit_set),
                              remarks=f"Proposed by the tag rules ({p.why}). Check it against the layout before use."))
         used_refs.add(p.ref)
         out.created += 1
